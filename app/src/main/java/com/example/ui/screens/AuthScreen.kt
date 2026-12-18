@@ -242,6 +242,7 @@ fun AuthScreen(
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
+                            errorMessage = "لم يكتمل تسجيل الدخول عبر Google. إذا اخترت حساباً ثم لم يفتح، فتأكد من اتصال الإنترنت/الـ VPN ومن تطابق توقيع نسخة التطبيق (DEBUG_KEYSTORE_BASE64)."
                         }
                     )
                 },

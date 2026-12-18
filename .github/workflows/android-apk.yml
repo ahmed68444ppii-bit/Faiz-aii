@@ -66,7 +66,15 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
-          keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1|SHA256" || true
+          SHA1_OUTPUT="$(keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -i "SHA1:" || true)"
+          echo "$SHA1_OUTPUT"
+          if ! echo "$SHA1_OUTPUT" | grep -qi "35:0C:85:1D:3D:12:E1:EF:77:B6:AD:5C:1E:1F:45:3C:EB:9B:C4:1A"; then
+            echo "================ FAILURE SUMMARY ================"
+            echo "ERROR: debug.keystore SHA-1 does not match app/google-services.json (35:0C:85:...)."
+            echo "Fix: Add GitHub Secret DEBUG_KEYSTORE_BASE64 so Google Sign-In works on your phone."
+            echo "================================================="
+            exit 1
+          fi
 
       - name: Ensure google-services.json exists
         shell: bash
