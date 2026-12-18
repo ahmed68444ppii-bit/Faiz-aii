@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">FAIZ AI</string>
+    <string name="notification_listener_label">FAIZ AI - الرد التلقائي على واتساب</string>
 </resources>

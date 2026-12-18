@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +75,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -88,6 +92,7 @@ import com.example.data.model.ConnectionStatus
 import com.example.data.model.UiState
 import com.example.data.network.WhatsAppCloudClient
 import com.example.data.repository.FaizRepository
+import com.example.data.whatsapp.DirectWhatsAppPrefs
 import com.example.ui.components.StatusPill
 import com.example.ui.screens.AssistantSettingsScreen
 import com.example.ui.screens.AuthScreen
@@ -122,7 +127,7 @@ enum class FaizRoute(
 ) {
     DASHBOARD("dashboard", "الرئيسية", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
     BUSINESS_INFO("business_info", "معلوماتي", Icons.Filled.Business, Icons.Outlined.Business),
-    WHATSAPP("whatsapp", "واتساب", Icons.Filled.Link, Icons.Outlined.Link),
+    WHATSAPP("whatsapp", "ربط واتساب", Icons.Filled.Link, Icons.Outlined.Link),
     INBOX("inbox", "المحادثات", Icons.Filled.Forum, Icons.Outlined.Forum),
     COMPLAINTS("complaints", "الشكاوى", Icons.Filled.ReportProblem, Icons.Outlined.ReportProblem),
     CUSTOMERS("customers", "العملاء", Icons.Filled.Group, Icons.Outlined.Group),
@@ -259,9 +264,27 @@ fun FaizMainShell(
         BackHandler { currentRoute = FaizRoute.DASHBOARD }
     }
 
+    val directWhatsAppState by DirectWhatsAppPrefs.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        DirectWhatsAppPrefs.refresh(context)
+        DirectWhatsAppPrefs.requestRebindIfGranted(context)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                DirectWhatsAppPrefs.refresh(context)
+                DirectWhatsAppPrefs.requestRebindIfGranted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val workspace = (workspaceState as? UiState.Success)?.data
     val waConfig = (whatsAppConfigState as? UiState.Success)?.data
-    val waConnected = waConfig?.statusEnum() == ConnectionStatus.CONNECTED || workspace?.whatsappConnected == true
+    val directWaReady = directWhatsAppState.permissionGranted && directWhatsAppState.autoReplyEnabled
+    val waConnected = directWaReady ||
+        waConfig?.statusEnum() == ConnectionStatus.CONNECTED ||
+        workspace?.whatsappConnected == true
     val openComplaintsCount = (complaintsState as? UiState.Success)?.data
         ?.count { it.statusEnum() != ComplaintStatus.RESOLVED } ?: 0
 
@@ -491,7 +514,14 @@ fun FaizMainShell(
                                 logsState = logsState,
                                 isBusy = isBusy,
                                 openComplaintsCount = openComplaintsCount,
-                                onToggleAssistant = viewModel::toggleAssistant,
+                                directWhatsAppConnected = directWaReady,
+                                onToggleAssistant = { active ->
+                                    DirectWhatsAppPrefs.setAutoReplyEnabled(context, active)
+                                    viewModel.toggleAssistant(active)
+                                    if (active && directWhatsAppState.permissionGranted) {
+                                        DirectWhatsAppPrefs.requestRebindIfGranted(context)
+                                    }
+                                },
                                 onOpenCustomerChat = { customer ->
                                     selectedCustomerId = customer.id
                                     currentRoute = FaizRoute.INBOX
@@ -516,6 +546,7 @@ fun FaizMainShell(
                                 whatsAppConfigState = whatsAppConfigState,
                                 backendHealthStatus = backendHealthStatus,
                                 isBusy = isBusy,
+                                onToggleAssistant = viewModel::toggleAssistant,
                                 onSaveConfig = viewModel::saveWhatsAppConfig,
                                 onTestAndVerifyConnection = viewModel::testAndSaveWhatsAppConnection,
                                 onCheckBackendHealth = viewModel::checkCloudRunBackend,

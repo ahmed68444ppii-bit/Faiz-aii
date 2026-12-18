@@ -43,7 +43,15 @@ private fun resolveRecaptchaSiteKey(context: Context): String? {
     return siteKey.takeIf { it.isNotBlank() }
 }
 
+@Volatile
+private var appCheckConfigured: Boolean = false
+
+fun isAppCheckConfigured(): Boolean = appCheckConfigured
+
 fun configureAppCheck(context: Context, intent: Intent?) {
+    if (appCheckConfigured && intent?.getStringExtra(DEBUG_TOKEN_EXTRA).isNullOrEmpty()) {
+        return
+    }
     try {
         val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context)
         if (app == null) {
@@ -67,6 +75,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                appCheckConfigured = true
                 Log.d(TAG, "App Check debug secret configured and DebugAppCheckProviderFactory installed.")
             } else if (!isLikelyEmulator()) {
                 val siteKey = resolveRecaptchaSiteKey(context)
@@ -74,11 +83,13 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    appCheckConfigured = true
                     Log.d(TAG, "Physical device debug build without intent token; RecaptchaAppCheckProviderFactory installed.")
                 } else {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         DebugAppCheckProviderFactory.getInstance()
                     )
+                    appCheckConfigured = true
                     Log.w(TAG, "No debug token or recaptcha_site_key found; falling back to DebugAppCheckProviderFactory.")
                 }
             } else {
@@ -86,6 +97,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                appCheckConfigured = true
                 Log.d(TAG, "DebugAppCheckProviderFactory installed.")
             }
         } else {
@@ -94,6 +106,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
+                appCheckConfigured = true
                 Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
             } else {
                 Log.e(TAG, "recaptcha_site_key string resource not found or blank in package.")

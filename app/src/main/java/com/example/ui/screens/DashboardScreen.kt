@@ -96,6 +96,7 @@ fun DashboardScreen(
     logsState: UiState<List<ActivityLog>>,
     isBusy: Boolean,
     openComplaintsCount: Int = 0,
+    directWhatsAppConnected: Boolean = false,
     onToggleAssistant: (Boolean) -> Unit,
     onOpenCustomerChat: (Customer) -> Unit,
     onNavigateToWhatsApp: () -> Unit,
@@ -107,8 +108,10 @@ fun DashboardScreen(
     val customers = (customersState as? UiState.Success)?.data.orEmpty()
     val logs = (logsState as? UiState.Success)?.data.orEmpty()
 
-    val assistantActive = workspace?.assistantActive == true
-    val waConnected = waConfig?.statusEnum() == ConnectionStatus.CONNECTED || workspace?.whatsappConnected == true
+    val assistantActive = workspace?.assistantActive == true || directWhatsAppConnected
+    val waConnected = directWhatsAppConnected ||
+        waConfig?.statusEnum() == ConnectionStatus.CONNECTED ||
+        workspace?.whatsappConnected == true
 
     var selectedPeriod by remember { mutableStateOf(StatsPeriod.DAILY) }
 
@@ -204,10 +207,10 @@ fun DashboardScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 StatusPill(
-                                    label = if (waConnected) {
-                                        "واتساب متصل (${waConfig?.verifiedDisplayNumber?.ifBlank { "Cloud API" } ?: "متصل"})"
-                                    } else {
-                                        "واتساب غير مربوط"
+                                    label = when {
+                                        directWhatsAppConnected -> "واتسابك متصل (رد تلقائي مباشر)"
+                                        waConnected -> "واتساب متصل (${waConfig?.verifiedDisplayNumber?.ifBlank { "Cloud API" } ?: "متصل"})"
+                                        else -> "اضغط هنا لربط الواتساب"
                                     },
                                     active = waConnected,
                                     activeColor = CyanGlow,
@@ -461,7 +464,7 @@ fun DashboardScreen(
                     )
                     if (customers.isEmpty()) {
                         Text(
-                            text = "عند وصول رسائل عبر WhatsApp Webhook أو عند تجربة المساعد من صندوق الوارد، ستظهر أحدث المحادثات هنا لحظياً.",
+                            text = "عند وصول رسائل لواتسابك أو عند تجربة المساعد من تبويب المحادثات، ستظهر أحدث المحادثات هنا لحظياً.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextMuted
                         )
