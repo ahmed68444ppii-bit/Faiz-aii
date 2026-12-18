@@ -1,0 +1,6 @@
+{
+  "name": "FAIZ AI",
+  "description": "نظام مساعد واتساب الذكي بالذكاء الاصطناعي Gemini وربط WhatsApp Business Cloud API وإدارة العملاء والمحادثات",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

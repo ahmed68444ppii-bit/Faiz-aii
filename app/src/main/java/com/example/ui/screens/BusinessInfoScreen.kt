@@ -1,0 +1,634 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.model.BusinessProfile
+import com.example.data.model.KnowledgeCategory
+import com.example.data.model.KnowledgeItem
+import com.example.data.model.UiState
+import com.example.ui.components.FaizCard
+import com.example.ui.components.FaizTextField
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.CyanGlow
+import com.example.ui.theme.EmeraldWhatsApp
+import com.example.ui.theme.NavyBorder
+import com.example.ui.theme.NavyCard
+import com.example.ui.theme.NavyCardElevated
+import com.example.ui.theme.NavyDeep
+import com.example.ui.theme.NavyVoid
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun BusinessInfoScreen(
+    businessProfileState: UiState<BusinessProfile?>,
+    knowledgeItemsState: UiState<List<KnowledgeItem>>,
+    aiTestState: UiState<String>,
+    isBusy: Boolean,
+    onSaveBusinessProfile: (BusinessProfile) -> Unit,
+    onSaveKnowledgeItem: (KnowledgeItem) -> Unit,
+    onDeleteKnowledgeItem: (String) -> Unit,
+    onTestGemini: (String) -> Unit
+) {
+    val profileData = (businessProfileState as? UiState.Success)?.data
+    val knowledgeItems = (knowledgeItemsState as? UiState.Success)?.data.orEmpty()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    var ownerName by remember { mutableStateOf("") }
+    var businessName by remember { mutableStateOf("") }
+    var businessDescription by remember { mutableStateOf("") }
+    var servicesSummary by remember { mutableStateOf("") }
+    var pricingSummary by remember { mutableStateOf("") }
+    var offersSummary by remember { mutableStateOf("") }
+    var workingHours by remember { mutableStateOf("") }
+    var location by remember { mutableStateOf("") }
+    var contactMethods by remember { mutableStateOf("") }
+    var paymentMethods by remember { mutableStateOf("") }
+    var returnPolicy by remember { mutableStateOf("") }
+    var specialInstructions by remember { mutableStateOf("") }
+
+    LaunchedEffect(profileData) {
+        if (profileData != null) {
+            ownerName = profileData.ownerName
+            businessName = profileData.businessName
+            businessDescription = profileData.businessDescription
+            servicesSummary = profileData.servicesSummary
+            pricingSummary = profileData.pricingSummary
+            offersSummary = profileData.offersSummary
+            workingHours = profileData.workingHours
+            location = profileData.location
+            contactMethods = profileData.contactMethods
+            paymentMethods = profileData.paymentMethods
+            returnPolicy = profileData.returnPolicy
+            specialInstructions = profileData.specialInstructions
+        }
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<KnowledgeCategory?>(null) }
+    var editingItem by remember { mutableStateOf<KnowledgeItem?>(null) }
+    var showItemDialog by remember { mutableStateOf(false) }
+
+    var testQuestion by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        TabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = NavyDeep,
+            contentColor = CyanGlow,
+            modifier = Modifier.widthIn(max = 900.dp)
+        ) {
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text("بيانات العمل") }
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text("قاعدة المعرفة (${knowledgeItems.size})") }
+            )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
+                text = { Text("اختبار Gemini") }
+            )
+        }
+
+        when (selectedTab) {
+            0 -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 900.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item {
+                        FaizCard {
+                            SectionHeader(
+                                title = "الهوية الأساسية للنشاط التجاري",
+                                icon = Icons.Default.Business,
+                                subtitle = "يعتمد Gemini على هذه البيانات للرد بدقة دون اختراع"
+                            )
+                            FaizTextField(
+                                value = ownerName,
+                                onValueChange = { ownerName = it },
+                                label = "اسم صاحب العمل"
+                            )
+                            FaizTextField(
+                                value = businessName,
+                                onValueChange = { businessName = it },
+                                label = "اسم النشاط التجاري *"
+                            )
+                            FaizTextField(
+                                value = businessDescription,
+                                onValueChange = { businessDescription = it },
+                                label = "وصف النشاط",
+                                singleLine = false,
+                                minLines = 2
+                            )
+                            FaizTextField(
+                                value = servicesSummary,
+                                onValueChange = { servicesSummary = it },
+                                label = "الخدمات والمنتجات",
+                                singleLine = false,
+                                minLines = 3
+                            )
+                            FaizTextField(
+                                value = pricingSummary,
+                                onValueChange = { pricingSummary = it },
+                                label = "الأسعار المعتمدة",
+                                singleLine = false,
+                                minLines = 2
+                            )
+                            FaizTextField(
+                                value = offersSummary,
+                                onValueChange = { offersSummary = it },
+                                label = "العروض الحالية",
+                                singleLine = false,
+                                minLines = 2
+                            )
+                        }
+                    }
+
+                    item {
+                        FaizCard {
+                            SectionHeader(
+                                title = "التشغيل والسياسات والتعليمات",
+                                icon = Icons.Default.MenuBook,
+                                accent = EmeraldWhatsApp
+                            )
+                            FaizTextField(
+                                value = workingHours,
+                                onValueChange = { workingHours = it },
+                                label = "أوقات الدوام"
+                            )
+                            FaizTextField(
+                                value = location,
+                                onValueChange = { location = it },
+                                label = "الموقع والعنوان"
+                            )
+                            FaizTextField(
+                                value = contactMethods,
+                                onValueChange = { contactMethods = it },
+                                label = "وسائل التواصل",
+                                singleLine = false,
+                                minLines = 2
+                            )
+                            FaizTextField(
+                                value = paymentMethods,
+                                onValueChange = { paymentMethods = it },
+                                label = "طرق الدفع المتاحة"
+                            )
+                            FaizTextField(
+                                value = returnPolicy,
+                                onValueChange = { returnPolicy = it },
+                                label = "سياسة الاستبدال والاسترجاع",
+                                singleLine = false,
+                                minLines = 2
+                            )
+                            FaizTextField(
+                                value = specialInstructions,
+                                onValueChange = { specialInstructions = it },
+                                label = "تعليمات خاصة للمساعد الذكي",
+                                singleLine = false,
+                                minLines = 3
+                            )
+
+                            Button(
+                                onClick = {
+                                    onSaveBusinessProfile(
+                                        BusinessProfile(
+                                            ownerName = ownerName,
+                                            businessName = businessName,
+                                            businessDescription = businessDescription,
+                                            servicesSummary = servicesSummary,
+                                            pricingSummary = pricingSummary,
+                                            offersSummary = offersSummary,
+                                            workingHours = workingHours,
+                                            location = location,
+                                            contactMethods = contactMethods,
+                                            paymentMethods = paymentMethods,
+                                            returnPolicy = returnPolicy,
+                                            specialInstructions = specialInstructions
+                                        )
+                                    )
+                                },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CyanGlow,
+                                    contentColor = NavyVoid
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("save_business_profile_button")
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), color = NavyVoid, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Save, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("حفظ معلومات العمل", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
+            }
+
+            1 -> {
+                val filteredItems = knowledgeItems.filter { item ->
+                    val matchesCategory = selectedCategory == null || item.categoryEnum() == selectedCategory
+                    val q = searchQuery.trim()
+                    val matchesQuery = q.isBlank() ||
+                        item.title.contains(q, ignoreCase = true) ||
+                        item.content.contains(q, ignoreCase = true) ||
+                        item.answer.contains(q, ignoreCase = true)
+                    matchesCategory && matchesQuery
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 900.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FaizTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = "بحث داخل المعلومات",
+                                trailingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CyanGlow) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    editingItem = KnowledgeItem()
+                                    showItemDialog = true
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldWhatsApp,
+                                    contentColor = NavyVoid
+                                ),
+                                modifier = Modifier
+                                    .height(54.dp)
+                                    .testTag("add_knowledge_item_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "إضافة معلومة")
+                                Spacer(Modifier.width(4.dp))
+                                Text("إضافة", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedCategory == null,
+                                onClick = { selectedCategory = null },
+                                label = { Text("الكل") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = CyanGlow.copy(alpha = 0.2f),
+                                    selectedLabelColor = CyanGlow
+                                )
+                            )
+                            KnowledgeCategory.entries.forEach { cat ->
+                                FilterChip(
+                                    selected = selectedCategory == cat,
+                                    onClick = { selectedCategory = cat },
+                                    label = { Text(cat.arabicLabel) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CyanGlow.copy(alpha = 0.2f),
+                                        selectedLabelColor = CyanGlow
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    if (filteredItems.isEmpty()) {
+                        item {
+                            FaizCard {
+                                Text(
+                                    text = "لا توجد معلومات مطابقة حالياً. أضف الأسئلة الشائعة، الأسعار، العروض، أو التعليمات ليقرأها Gemini بدقة.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredItems, key = { it.id }) { item ->
+                            FaizCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    StatusPill(
+                                        label = item.categoryEnum().arabicLabel,
+                                        active = item.active,
+                                        activeColor = CyanGlow
+                                    )
+                                    Row {
+                                        IconButton(onClick = {
+                                            editingItem = item
+                                            showItemDialog = true
+                                        }) {
+                                            Icon(Icons.Default.Edit, contentDescription = "تعديل", tint = CyanGlow)
+                                        }
+                                        IconButton(onClick = { onDeleteKnowledgeItem(item.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = item.content,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
+                                if (item.answer.isNotBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = NavyCardElevated,
+                                        border = BorderStroke(1.dp, NavyBorder),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "الإجابة: ${item.answer}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = EmeraldWhatsApp,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
+            }
+
+            2 -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 900.dp),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item {
+                        FaizCard {
+                            SectionHeader(
+                                title = "اختبار قراءة Gemini لمعلومات عملك",
+                                icon = Icons.Default.AutoAwesome,
+                                subtitle = "جرب سؤالاً بالفصحى أو باللهجة الخليجية أو اليمنية للتحقق من دقة الرد"
+                            )
+                            FaizTextField(
+                                value = testQuestion,
+                                onValueChange = { testQuestion = it },
+                                label = "اكتب سؤال عميل افتراضي",
+                                placeholder = "مثال: كم سعر التوصيل وهل عندكم عرض اليوم؟",
+                                singleLine = false,
+                                minLines = 3
+                            )
+                            Button(
+                                onClick = { onTestGemini(testQuestion) },
+                                enabled = aiTestState !is UiState.Loading,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CyanGlow,
+                                    contentColor = NavyVoid
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("test_gemini_button")
+                            ) {
+                                if (aiTestState is UiState.Loading) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), color = NavyVoid, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.Send, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("توليد رد Gemini الآن", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        when (aiTestState) {
+                            is UiState.Loading -> {
+                                FaizCard {
+                                    Text("جاري قراءة معلومات العمل وتوليد الرد...", color = CyanGlow)
+                                }
+                            }
+                            is UiState.Error -> {
+                                FaizCard(borderColor = MaterialTheme.colorScheme.error) {
+                                    Text(aiTestState.message, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            is UiState.Success -> {
+                                if (aiTestState.data.isNotBlank()) {
+                                    FaizCard(borderColor = EmeraldWhatsApp.copy(alpha = 0.6f)) {
+                                        Text(
+                                            text = "رد المساعد الذكي:",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = EmeraldWhatsApp
+                                        )
+                                        Text(
+                                            text = aiTestState.data,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showItemDialog && editingItem != null) {
+        KnowledgeItemDialog(
+            initial = editingItem!!,
+            onDismiss = { showItemDialog = false },
+            onSave = { updated ->
+                onSaveKnowledgeItem(updated)
+                showItemDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun KnowledgeItemDialog(
+    initial: KnowledgeItem,
+    onDismiss: () -> Unit,
+    onSave: (KnowledgeItem) -> Unit
+) {
+    var title by remember { mutableStateOf(initial.title) }
+    var content by remember { mutableStateOf(initial.content) }
+    var answer by remember { mutableStateOf(initial.answer) }
+    var category by remember { mutableStateOf(initial.categoryEnum()) }
+    var active by remember { mutableStateOf(initial.active) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NavyCard,
+        title = {
+            Text(
+                text = if (initial.id.isBlank()) "إضافة معلومة جديدة" else "تعديل المعلومة",
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("التصنيف:", style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    KnowledgeCategory.entries.forEach { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(cat.arabicLabel) }
+                        )
+                    }
+                }
+                FaizTextField(value = title, onValueChange = { title = it }, label = "العنوان أو السؤال *")
+                FaizTextField(
+                    value = content,
+                    onValueChange = { content = it },
+                    label = "التفاصيل أو النص *",
+                    singleLine = false,
+                    minLines = 2
+                )
+                FaizTextField(
+                    value = answer,
+                    onValueChange = { answer = it },
+                    label = "إجابة معتمدة (اختياري للأسئلة الشائعة)",
+                    singleLine = false,
+                    minLines = 2
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("مفعل للذكاء الاصطناعي", color = TextPrimary)
+                    Switch(checked = active, onCheckedChange = { active = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        initial.copy(
+                            title = title,
+                            content = content,
+                            answer = answer,
+                            category = category.name,
+                            active = active
+                        )
+                    )
+                },
+                enabled = title.isNotBlank() && content.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = CyanGlow, contentColor = NavyVoid)
+            ) {
+                Text("حفظ", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إلغاء", color = TextMuted)
+            }
+        }
+    )
+}

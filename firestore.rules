@@ -1,0 +1,338 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core security helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // 1. WorkspaceProfile validation
+    function isValidWorkspaceProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId.size() <= 128 &&
+             data.assistantActive is bool &&
+             data.whatsappConnected is bool &&
+             data.totalCustomers is int && data.totalCustomers >= 0 &&
+             data.totalMessagesReceived is int && data.totalMessagesReceived >= 0 &&
+             data.totalAutoReplies is int && data.totalAutoReplies >= 0 &&
+             data.activeConversations is int && data.activeConversations >= 0 &&
+             isOptionalString(data, 'ownerName', 120) &&
+             isOptionalString(data, 'email', 160) &&
+             isOptionalString(data, 'whatsappDisplayPhone', 40) &&
+             isOptionalString(data, 'whatsappVerifiedName', 120);
+    }
+
+    // 2. BusinessProfile validation
+    function isValidBusinessProfile(data) {
+      return data.businessName is string &&
+             data.businessName.size() <= 160 &&
+             isOptionalString(data, 'ownerName', 120) &&
+             isOptionalString(data, 'businessDescription', 2000) &&
+             isOptionalString(data, 'servicesSummary', 4000) &&
+             isOptionalString(data, 'pricingSummary', 4000) &&
+             isOptionalString(data, 'offersSummary', 2000) &&
+             isOptionalString(data, 'workingHours', 500) &&
+             isOptionalString(data, 'location', 500) &&
+             isOptionalString(data, 'contactMethods', 1000) &&
+             isOptionalString(data, 'paymentMethods', 1000) &&
+             isOptionalString(data, 'returnPolicy', 2000) &&
+             isOptionalString(data, 'specialInstructions', 4000);
+    }
+
+    // 3. KnowledgeItem validation
+    function isValidKnowledgeItem(data) {
+      return data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 200 &&
+             data.content is string &&
+             data.content.size() >= 1 &&
+             data.content.size() <= 4000 &&
+             data.category in ['GENERAL', 'SERVICES', 'PRICES', 'OFFERS', 'HOURS', 'LOCATION', 'CONTACT', 'PAYMENT', 'POLICY', 'FAQ', 'INSTRUCTIONS'] &&
+             data.active is bool &&
+             isOptionalString(data, 'answer', 4000);
+    }
+
+    // 4. WhatsAppConfig validation
+    function isValidWhatsAppConfig(data) {
+      return data.phoneNumberId is string &&
+             data.phoneNumberId.size() <= 80 &&
+             data.wabaId is string &&
+             data.wabaId.size() <= 80 &&
+             data.connectionStatus in ['DISCONNECTED', 'CONNECTED', 'ERROR'] &&
+             isOptionalString(data, 'accessToken', 600) &&
+             isOptionalString(data, 'appSecret', 200) &&
+             isOptionalString(data, 'webhookVerifyToken', 200) &&
+             isOptionalString(data, 'webhookUrl', 500) &&
+             isOptionalString(data, 'backendUrl', 500) &&
+             isOptionalString(data, 'verifiedPhoneName', 160) &&
+             isOptionalString(data, 'verifiedDisplayNumber', 40) &&
+             isOptionalString(data, 'lastError', 1000);
+    }
+
+    // 5. AssistantSettings validation
+    function isValidAssistantSettings(data) {
+      return data.autoReplyEnabled is bool &&
+             data.replyStyle in ['PROFESSIONAL', 'FRIENDLY', 'FORMAL', 'GULF_WARM', 'CONCISE'] &&
+             data.replyLength in ['SHORT', 'MEDIUM', 'DETAILED'] &&
+             data.humanHandoffEnabled is bool &&
+             isOptionalString(data, 'personaName', 80) &&
+             isOptionalString(data, 'welcomeMessage', 1000) &&
+             isOptionalString(data, 'outOfHoursMessage', 1000) &&
+             isOptionalString(data, 'excludedNumbers', 2000) &&
+             (!('workingHoursEnabled' in data) || data.workingHoursEnabled is bool) &&
+             isOptionalString(data, 'workStartHour', 10) &&
+             isOptionalString(data, 'workEndHour', 10) &&
+             isOptionalString(data, 'handoffKeywords', 500) &&
+             (!('supportArabicDialects' in data) || data.supportArabicDialects is bool);
+    }
+
+    // 6. Customer validation
+    function isValidCustomer(data) {
+      return data.phoneNumber is string &&
+             data.phoneNumber.size() >= 3 &&
+             data.phoneNumber.size() <= 32 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 120 &&
+             data.status in ['ACTIVE', 'HANDOFF', 'PAUSED', 'RESOLVED'] &&
+             data.aiPaused is bool &&
+             data.needsHuman is bool &&
+             data.messageCount is int && data.messageCount >= 0 &&
+             data.autoReplyCount is int && data.autoReplyCount >= 0 &&
+             isOptionalString(data, 'adminNotes', 2000) &&
+             isOptionalString(data, 'lastMessage', 2000) &&
+             (!('lastSenderType' in data) || (data.lastSenderType in ['CUSTOMER', 'AI', 'ADMIN'])) &&
+             (!('firstContactAt' in data) || isValidTimestamp(data.firstContactAt)) &&
+             (!('lastContactAt' in data) || isValidTimestamp(data.lastContactAt));
+    }
+
+    // 7. ChatMessage validation
+    function isValidChatMessage(data, customerId) {
+      return data.customerId is string &&
+             data.customerId == customerId &&
+             data.customerId.size() <= 128 &&
+             data.direction in ['INCOMING', 'OUTGOING'] &&
+             data.senderType in ['CUSTOMER', 'AI', 'ADMIN'] &&
+             data.text is string &&
+             data.text.size() >= 1 &&
+             data.text.size() <= 4096 &&
+             data.deliveryStatus in ['RECEIVED', 'SENT', 'DELIVERED', 'READ', 'FAILED'] &&
+             isOptionalString(data, 'whatsappMessageId', 160) &&
+             isOptionalString(data, 'errorMessage', 500);
+    }
+
+    // 8. ActivityLog validation
+    function isValidActivityLog(data) {
+      return data.eventType in ['WHATSAPP_CONNECT', 'WHATSAPP_SEND', 'AI_REPLY', 'HANDOFF', 'SYSTEM', 'ERROR'] &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 160 &&
+             data.status in ['SUCCESS', 'WARNING', 'ERROR'] &&
+             isOptionalString(data, 'details', 1000);
+    }
+
+    // User Workspace Root
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'assistantActive', 'whatsappConnected', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'ownerName', 'email', 'assistantActive', 'whatsappConnected', 'whatsappDisplayPhone', 'whatsappVerifiedName', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'createdAt', 'updatedAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidWorkspaceProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidWorkspaceProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'email', 'assistantActive', 'whatsappConnected', 'whatsappDisplayPhone', 'whatsappVerifiedName', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'updatedAt']);
+
+      allow delete: if false;
+
+      // Business Profile (singleton 'main')
+      match /businessProfile/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         docId == 'main' &&
+                         incoming().keys().hasAll(['businessName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerName', 'businessName', 'businessDescription', 'servicesSummary', 'pricingSummary', 'offersSummary', 'workingHours', 'location', 'contactMethods', 'paymentMethods', 'returnPolicy', 'specialInstructions', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidBusinessProfile(incoming());
+
+        allow update: if isOwner(userId) &&
+                         docId == 'main' &&
+                         isValidBusinessProfile(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'businessName', 'businessDescription', 'servicesSummary', 'pricingSummary', 'offersSummary', 'workingHours', 'location', 'contactMethods', 'paymentMethods', 'returnPolicy', 'specialInstructions', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Knowledge Items / FAQs
+      match /knowledgeItems/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['title', 'content', 'category', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'content', 'answer', 'category', 'active', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidKnowledgeItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         isValidKnowledgeItem(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'answer', 'category', 'active', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // WhatsApp Cloud API Config (singleton 'main')
+      match /whatsappConfig/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         docId == 'main' &&
+                         incoming().keys().hasAll(['phoneNumberId', 'wabaId', 'connectionStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['phoneNumberId', 'wabaId', 'accessToken', 'appSecret', 'webhookVerifyToken', 'webhookUrl', 'backendUrl', 'connectionStatus', 'verifiedPhoneName', 'verifiedDisplayNumber', 'lastError', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidWhatsAppConfig(incoming());
+
+        allow update: if isOwner(userId) &&
+                         docId == 'main' &&
+                         isValidWhatsAppConfig(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['phoneNumberId', 'wabaId', 'accessToken', 'appSecret', 'webhookVerifyToken', 'webhookUrl', 'backendUrl', 'connectionStatus', 'verifiedPhoneName', 'verifiedDisplayNumber', 'lastError', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && docId == 'main';
+      }
+
+      // Assistant Settings (singleton 'main')
+      match /assistantSettings/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         docId == 'main' &&
+                         incoming().keys().hasAll(['autoReplyEnabled', 'replyStyle', 'replyLength', 'humanHandoffEnabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['autoReplyEnabled', 'replyStyle', 'personaName', 'replyLength', 'welcomeMessage', 'outOfHoursMessage', 'excludedNumbers', 'workingHoursEnabled', 'workStartHour', 'workEndHour', 'humanHandoffEnabled', 'handoffKeywords', 'supportArabicDialects', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidAssistantSettings(incoming());
+
+        allow update: if isOwner(userId) &&
+                         docId == 'main' &&
+                         isValidAssistantSettings(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['autoReplyEnabled', 'replyStyle', 'personaName', 'replyLength', 'welcomeMessage', 'outOfHoursMessage', 'excludedNumbers', 'workingHoursEnabled', 'workStartHour', 'workEndHour', 'humanHandoffEnabled', 'handoffKeywords', 'supportArabicDialects', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Customers & Conversation Threads
+      match /customers/{customerId} {
+        allow get: if isOwner(userId) && isValidId(customerId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(customerId) &&
+                         incoming().keys().hasAll(['phoneNumber', 'displayName', 'status', 'aiPaused', 'needsHuman', 'messageCount', 'autoReplyCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['phoneNumber', 'displayName', 'status', 'aiPaused', 'needsHuman', 'adminNotes', 'lastMessage', 'lastSenderType', 'messageCount', 'autoReplyCount', 'firstContactAt', 'lastContactAt', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidCustomer(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(customerId) &&
+                         isValidCustomer(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'status', 'aiPaused', 'needsHuman', 'adminNotes', 'lastMessage', 'lastSenderType', 'messageCount', 'autoReplyCount', 'lastContactAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(customerId);
+
+        // Messages subcollection per customer
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(customerId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(customerId);
+
+          allow create: if isOwner(userId) &&
+                           isValidId(customerId) &&
+                           isValidId(messageId) &&
+                           incoming().keys().hasAll(['customerId', 'direction', 'senderType', 'text', 'deliveryStatus', 'createdAt']) &&
+                           incoming().keys().hasOnly(['customerId', 'direction', 'senderType', 'text', 'whatsappMessageId', 'deliveryStatus', 'errorMessage', 'createdAt']) &&
+                           isValidTimestamp(incoming().createdAt) &&
+                           isValidChatMessage(incoming(), customerId);
+
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(customerId) && isValidId(messageId);
+        }
+      }
+
+      // Activity Logs
+      match /activityLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['eventType', 'title', 'status', 'createdAt']) &&
+                         incoming().keys().hasOnly(['eventType', 'title', 'details', 'status', 'createdAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidActivityLog(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+  }
+}

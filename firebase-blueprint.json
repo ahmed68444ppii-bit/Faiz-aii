@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "WorkspaceProfile": {
+      "title": "WorkspaceProfile",
+      "description": "Per-user FAIZ AI workspace state, assistant toggle, and aggregate counters.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "email": { "type": "string" },
+        "assistantActive": { "type": "boolean" },
+        "whatsappConnected": { "type": "boolean" },
+        "whatsappDisplayPhone": { "type": "string" },
+        "whatsappVerifiedName": { "type": "string" },
+        "totalCustomers": { "type": "integer" },
+        "totalMessagesReceived": { "type": "integer" },
+        "totalAutoReplies": { "type": "integer" },
+        "activeConversations": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "assistantActive", "whatsappConnected", "totalCustomers", "totalMessagesReceived", "totalAutoReplies", "activeConversations", "createdAt", "updatedAt"]
+    },
+    "BusinessProfile": {
+      "title": "BusinessProfile",
+      "description": "Core business profile fields used by Gemini AI to answer customer queries accurately.",
+      "type": "object",
+      "properties": {
+        "ownerName": { "type": "string" },
+        "businessName": { "type": "string" },
+        "businessDescription": { "type": "string" },
+        "servicesSummary": { "type": "string" },
+        "pricingSummary": { "type": "string" },
+        "offersSummary": { "type": "string" },
+        "workingHours": { "type": "string" },
+        "location": { "type": "string" },
+        "contactMethods": { "type": "string" },
+        "paymentMethods": { "type": "string" },
+        "returnPolicy": { "type": "string" },
+        "specialInstructions": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessName", "createdAt", "updatedAt"]
+    },
+    "KnowledgeItem": {
+      "title": "KnowledgeItem",
+      "description": "Categorized knowledge base item or FAQ entry for Gemini AI retrieval.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "answer": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["GENERAL", "SERVICES", "PRICES", "OFFERS", "HOURS", "LOCATION", "CONTACT", "PAYMENT", "POLICY", "FAQ", "INSTRUCTIONS"]
+        },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "content", "category", "active", "createdAt", "updatedAt"]
+    },
+    "WhatsAppConfig": {
+      "title": "WhatsAppConfig",
+      "description": "Meta WhatsApp Business Cloud API connection details and live verification status.",
+      "type": "object",
+      "properties": {
+        "phoneNumberId": { "type": "string" },
+        "wabaId": { "type": "string" },
+        "accessToken": { "type": "string" },
+        "appSecret": { "type": "string" },
+        "webhookVerifyToken": { "type": "string" },
+        "webhookUrl": { "type": "string" },
+        "backendUrl": { "type": "string" },
+        "connectionStatus": { "type": "string", "enum": ["DISCONNECTED", "CONNECTED", "ERROR"] },
+        "verifiedPhoneName": { "type": "string" },
+        "verifiedDisplayNumber": { "type": "string" },
+        "lastError": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneNumberId", "wabaId", "connectionStatus", "createdAt", "updatedAt"]
+    },
+    "AssistantSettings": {
+      "title": "AssistantSettings",
+      "description": "AI assistant behavior, persona, dialect support, schedule, and escalation preferences.",
+      "type": "object",
+      "properties": {
+        "autoReplyEnabled": { "type": "boolean" },
+        "replyStyle": { "type": "string", "enum": ["PROFESSIONAL", "FRIENDLY", "FORMAL", "GULF_WARM", "CONCISE"] },
+        "personaName": { "type": "string" },
+        "replyLength": { "type": "string", "enum": ["SHORT", "MEDIUM", "DETAILED"] },
+        "welcomeMessage": { "type": "string" },
+        "outOfHoursMessage": { "type": "string" },
+        "excludedNumbers": { "type": "string" },
+        "workingHoursEnabled": { "type": "boolean" },
+        "workStartHour": { "type": "string" },
+        "workEndHour": { "type": "string" },
+        "humanHandoffEnabled": { "type": "boolean" },
+        "handoffKeywords": { "type": "string" },
+        "supportArabicDialects": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["autoReplyEnabled", "replyStyle", "replyLength", "humanHandoffEnabled", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer contact record with isolated conversation status and admin notes.",
+      "type": "object",
+      "properties": {
+        "phoneNumber": { "type": "string" },
+        "displayName": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "HANDOFF", "PAUSED", "RESOLVED"] },
+        "aiPaused": { "type": "boolean" },
+        "needsHuman": { "type": "boolean" },
+        "adminNotes": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastSenderType": { "type": "string", "enum": ["CUSTOMER", "AI", "ADMIN"] },
+        "messageCount": { "type": "integer" },
+        "autoReplyCount": { "type": "integer" },
+        "firstContactAt": { "type": "string", "format": "date-time" },
+        "lastContactAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneNumber", "displayName", "status", "aiPaused", "needsHuman", "messageCount", "autoReplyCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a customer's isolated conversation thread.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string" },
+        "direction": { "type": "string", "enum": ["INCOMING", "OUTGOING"] },
+        "senderType": { "type": "string", "enum": ["CUSTOMER", "AI", "ADMIN"] },
+        "text": { "type": "string" },
+        "whatsappMessageId": { "type": "string" },
+        "deliveryStatus": { "type": "string", "enum": ["RECEIVED", "SENT", "DELIVERED", "READ", "FAILED"] },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "direction", "senderType", "text", "deliveryStatus", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit log of WhatsApp API tests, AI replies, handoffs, and errors.",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string", "enum": ["WHATSAPP_CONNECT", "WHATSAPP_SEND", "AI_REPLY", "HANDOFF", "SYSTEM", "ERROR"] },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUCCESS", "WARNING", "ERROR"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "title", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/WorkspaceProfile" },
+      "description": "Isolated per-user FAIZ AI workspace document."
+    },
+    "/users/{userId}/businessProfile/{docId}": {
+      "schema": { "$ref": "#/entities/BusinessProfile" },
+      "description": "Core business profile fields (document ID 'main')."
+    },
+    "/users/{userId}/knowledgeItems/{itemId}": {
+      "schema": { "$ref": "#/entities/KnowledgeItem" },
+      "description": "Categorized services, prices, offers, FAQs, and custom AI instructions."
+    },
+    "/users/{userId}/whatsappConfig/{docId}": {
+      "schema": { "$ref": "#/entities/WhatsAppConfig" },
+      "description": "WhatsApp Business Cloud API credentials and connection status (document ID 'main')."
+    },
+    "/users/{userId}/assistantSettings/{docId}": {
+      "schema": { "$ref": "#/entities/AssistantSettings" },
+      "description": "Assistant persona, reply style, schedule, and escalation rules (document ID 'main')."
+    },
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer contacts and conversation metadata scoped to userId."
+    },
+    "/users/{userId}/customers/{customerId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Per-customer isolated conversation messages."
+    },
+    "/users/{userId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Operational and error audit logs scoped to userId."
+    }
+  }
+}

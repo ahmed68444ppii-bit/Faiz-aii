@@ -1,0 +1,575 @@
+package com.example.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ai.FaizAiEngine
+import com.example.data.model.ActivityLog
+import com.example.data.model.AssistantSettings
+import com.example.data.model.BusinessProfile
+import com.example.data.model.ChatMessage
+import com.example.data.model.ConnectionStatus
+import com.example.data.model.Customer
+import com.example.data.model.CustomerStatus
+import com.example.data.model.DeliveryStatus
+import com.example.data.model.KnowledgeItem
+import com.example.data.model.LogEventType
+import com.example.data.model.LogStatus
+import com.example.data.model.MessageDirection
+import com.example.data.model.SenderType
+import com.example.data.model.UiState
+import com.example.data.model.WhatsAppConfig
+import com.example.data.model.WorkspaceProfile
+import com.example.data.network.WhatsAppCloudClient
+import com.example.data.repository.FaizRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+private const val TAG = "FaizViewModel"
+private const val STOP_TIMEOUT_MS = 5000L
+
+data class ActionBanner(
+    val message: String,
+    val isError: Boolean = false
+)
+
+class FaizViewModel(
+    private val repository: FaizRepository,
+    private val whatsAppClient: WhatsAppCloudClient,
+    private val aiEngine: FaizAiEngine,
+    val currentUserId: String,
+    initialDisplayName: String,
+    initialEmail: String
+) : ViewModel() {
+
+    private fun <T> Flow<T>.toUiStateFlow(initial: UiState<T> = UiState.Loading): StateFlow<UiState<T>> =
+        this.map<T, UiState<T>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing Firestore stream", rootError)
+                emit(UiState.Error(rootError.localizedMessage ?: "تعذر قراءة البيانات من Firestore"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                initialValue = initial
+            )
+
+    val workspaceState: StateFlow<UiState<WorkspaceProfile?>> =
+        repository.observeWorkspaceProfile(currentUserId).toUiStateFlow()
+
+    val businessProfileState: StateFlow<UiState<BusinessProfile?>> =
+        repository.observeBusinessProfile(currentUserId).toUiStateFlow()
+
+    val knowledgeItemsState: StateFlow<UiState<List<KnowledgeItem>>> =
+        repository.observeKnowledgeItems(currentUserId).toUiStateFlow()
+
+    val whatsAppConfigState: StateFlow<UiState<WhatsAppConfig?>> =
+        repository.observeWhatsAppConfig(currentUserId).toUiStateFlow()
+
+    val assistantSettingsState: StateFlow<UiState<AssistantSettings?>> =
+        repository.observeAssistantSettings(currentUserId).toUiStateFlow()
+
+    val customersState: StateFlow<UiState<List<Customer>>> =
+        repository.observeCustomers(currentUserId).toUiStateFlow()
+
+    val logsState: StateFlow<UiState<List<ActivityLog>>> =
+        repository.observeActivityLogs(currentUserId).toUiStateFlow()
+
+    private val _banner = MutableStateFlow<ActionBanner?>(null)
+    val banner: StateFlow<ActionBanner?> = _banner.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _aiTestState = MutableStateFlow<UiState<String>>(UiState.Success(""))
+    val aiTestState: StateFlow<UiState<String>> = _aiTestState.asStateFlow()
+
+    private val _streamingDraft = MutableStateFlow("")
+    val streamingDraft: StateFlow<String> = _streamingDraft.asStateFlow()
+
+    private val _backendHealthStatus = MutableStateFlow<String?>(null)
+    val backendHealthStatus: StateFlow<String?> = _backendHealthStatus.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.ensureWorkspaceInitialized(
+                userId = currentUserId,
+                ownerName = initialDisplayName,
+                email = initialEmail
+            ).onFailure { err ->
+                _banner.value = ActionBanner(
+                    err.localizedMessage ?: "تعذر تهيئة مساحة العمل في Firestore",
+                    isError = true
+                )
+            }
+        }
+    }
+
+    fun clearBanner() {
+        _banner.value = null
+    }
+
+    fun observeCustomerMessages(customerId: String): Flow<UiState<List<ChatMessage>>> =
+        repository.observeMessages(currentUserId, customerId)
+            .map<List<ChatMessage>, UiState<List<ChatMessage>>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                emit(UiState.Error(rootError.localizedMessage ?: "تعذر تحميل رسائل المحادثة"))
+            }
+
+    fun toggleAssistant(active: Boolean) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.setAssistantActive(currentUserId, active)
+                .onSuccess {
+                    _banner.value = ActionBanner(
+                        if (active) "تم تشغيل المساعد الذكي FAIZ AI" else "تم إيقاف المساعد الذكي"
+                    )
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "تعذر تحديث حالة المساعد", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun saveBusinessProfile(profile: BusinessProfile) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveBusinessProfile(currentUserId, profile)
+                .onSuccess {
+                    _banner.value = ActionBanner("تم حفظ معلومات العمل في Firestore بنجاح")
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "فشل حفظ معلومات العمل", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun saveKnowledgeItem(item: KnowledgeItem) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveKnowledgeItem(currentUserId, item)
+                .onSuccess {
+                    _banner.value = ActionBanner("تم حفظ المعلومة بنجاح")
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "فشل حفظ المعلومة", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun deleteKnowledgeItem(itemId: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deleteKnowledgeItem(currentUserId, itemId)
+                .onSuccess {
+                    _banner.value = ActionBanner("تم حذف المعلومة")
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "تعذر حذف المعلومة", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun testGeminiWithBusinessInfo(question: String) {
+        if (question.isBlank()) {
+            _banner.value = ActionBanner("يرجى كتابة سؤال العميل أولاً لاختبار Gemini", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            _aiTestState.value = UiState.Loading
+            try {
+                val businessProfile = (businessProfileState.value as? UiState.Success)?.data
+                val knowledge = (knowledgeItemsState.value as? UiState.Success)?.data.orEmpty()
+                val settings = (assistantSettingsState.value as? UiState.Success)?.data
+                val result = aiEngine.generateCustomerReply(
+                    incomingMessage = question,
+                    history = emptyList(),
+                    businessProfile = businessProfile,
+                    knowledgeItems = knowledge,
+                    settings = settings,
+                    customerName = "عميل تجريبي",
+                    onStreamingChunk = { partial ->
+                        _aiTestState.value = UiState.Success(partial)
+                    }
+                )
+                val suffix = if (result.shouldHandoffToHuman) "\n\n[ملاحظة النظام: تم اكتشاف حاجة لتحويل المحادثة إلى موظف بشري]" else ""
+                _aiTestState.value = UiState.Success(result.replyText + suffix)
+                repository.logActivity(
+                    userId = currentUserId,
+                    eventType = LogEventType.AI_REPLY,
+                    title = "اختبار Gemini على معلومات العمل",
+                    details = "النموذج: ${result.modelUsed}",
+                    status = LogStatus.SUCCESS
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI test timed out", e)
+                _aiTestState.value = UiState.Error("انتهت مهلة الاتصال بنموذج Gemini. يرجى المحاولة مرة أخرى.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI test failed", e)
+                _aiTestState.value = UiState.Error(e.localizedMessage ?: "تعذر الاتصال بـ Gemini AI")
+            }
+        }
+    }
+
+    fun saveWhatsAppConfig(config: WhatsAppConfig) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveWhatsAppConfig(currentUserId, config)
+                .onSuccess {
+                    _banner.value = ActionBanner("تم حفظ بيانات ربط واتساب بنجاح")
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "تعذر حفظ إعدادات واتساب", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun testAndSaveWhatsAppConnection(config: WhatsAppConfig) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = whatsAppClient.verifyConnection(config.phoneNumberId, config.accessToken)
+            val updated = if (result.success) {
+                config.copy(
+                    connectionStatus = ConnectionStatus.CONNECTED.name,
+                    verifiedPhoneName = result.verifiedName,
+                    verifiedDisplayNumber = result.displayPhoneNumber,
+                    lastError = ""
+                )
+            } else {
+                config.copy(
+                    connectionStatus = ConnectionStatus.ERROR.name,
+                    lastError = result.errorMessage
+                )
+            }
+            repository.saveWhatsAppConfig(currentUserId, updated)
+            repository.logActivity(
+                userId = currentUserId,
+                eventType = LogEventType.WHATSAPP_CONNECT,
+                title = if (result.success) "نجح اتصال WhatsApp Cloud API الحقيقي" else "فشل التحقق من اتصال واتساب",
+                details = if (result.success) "${result.verifiedName} (${result.displayPhoneNumber})" else result.errorMessage,
+                status = if (result.success) LogStatus.SUCCESS else LogStatus.ERROR
+            )
+            _banner.value = if (result.success) {
+                ActionBanner("تم التحقق الفعلي بنجاح: ${result.displayPhoneNumber} (${result.verifiedName})")
+            } else {
+                ActionBanner(result.errorMessage, isError = true)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun checkCloudRunBackend(backendUrl: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = whatsAppClient.checkCloudRunHealth(backendUrl)
+            _backendHealthStatus.value = if (res.healthy) {
+                "متصل: ${res.statusText}"
+            } else {
+                "غير متاح: ${res.errorMessage}"
+            }
+            _banner.value = if (res.healthy) {
+                ActionBanner("خادم Cloud Run يستجيب بنجاح")
+            } else {
+                ActionBanner(res.errorMessage, isError = true)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun saveAssistantSettings(settings: AssistantSettings) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveAssistantSettings(currentUserId, settings)
+                .onSuccess {
+                    _banner.value = ActionBanner("تم حفظ إعدادات المساعد الذكي")
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "فشل حفظ الإعدادات", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun sendManualWhatsAppMessage(
+        phoneNumber: String,
+        displayName: String,
+        messageText: String,
+        dispatchViaWhatsAppApi: Boolean
+    ) {
+        if (messageText.isBlank()) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val config = (whatsAppConfigState.value as? UiState.Success)?.data
+            var deliveryStatus = DeliveryStatus.SENT
+            var wamid = ""
+            var errorMsg = ""
+
+            if (dispatchViaWhatsAppApi) {
+                if (config == null || config.statusEnum() != ConnectionStatus.CONNECTED) {
+                    _banner.value = ActionBanner(
+                        "واتساب غير متصل فعلياً بعد. تحقق من الاتصال في تبويب ربط واتساب أولاً.",
+                        isError = true
+                    )
+                    _isBusy.value = false
+                    return@launch
+                }
+                val sendRes = whatsAppClient.sendTextMessage(
+                    phoneNumberId = config.phoneNumberId,
+                    accessToken = config.accessToken,
+                    recipientPhone = phoneNumber,
+                    text = messageText
+                )
+                if (sendRes.success) {
+                    wamid = sendRes.messageId
+                    deliveryStatus = DeliveryStatus.SENT
+                } else {
+                    deliveryStatus = DeliveryStatus.FAILED
+                    errorMsg = sendRes.errorMessage
+                }
+            }
+
+            repository.recordMessageAndCustomer(
+                userId = currentUserId,
+                phoneNumber = phoneNumber,
+                displayName = displayName,
+                text = messageText,
+                direction = MessageDirection.OUTGOING,
+                senderType = SenderType.ADMIN,
+                deliveryStatus = deliveryStatus,
+                whatsappMessageId = wamid,
+                errorMessage = errorMsg
+            )
+
+            repository.logActivity(
+                userId = currentUserId,
+                eventType = LogEventType.WHATSAPP_SEND,
+                title = if (deliveryStatus == DeliveryStatus.FAILED) "فشل إرسال رسالة يدوية" else "إرسال رسالة يدوية للعميل $displayName",
+                details = if (deliveryStatus == DeliveryStatus.FAILED) errorMsg else "Message ID: ${wamid.ifBlank { "داخلي" }}",
+                status = if (deliveryStatus == DeliveryStatus.FAILED) LogStatus.ERROR else LogStatus.SUCCESS
+            )
+
+            _banner.value = if (deliveryStatus == DeliveryStatus.FAILED) {
+                ActionBanner(errorMsg, isError = true)
+            } else {
+                ActionBanner(if (dispatchViaWhatsAppApi) "تم إرسال الرسالة عبر WhatsApp Cloud API" else "تم تسجيل الرد اليدوي في المحادثة")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun simulateIncomingAndReplyWithGemini(
+        phoneNumber: String,
+        displayName: String,
+        incomingText: String,
+        history: List<ChatMessage>,
+        sendReplyViaWhatsApp: Boolean
+    ) {
+        if (phoneNumber.isBlank() || incomingText.isBlank()) {
+            _banner.value = ActionBanner("يرجى إدخال رقم العميل ونص الرسالة", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            _streamingDraft.value = ""
+            try {
+                val customerRes = repository.recordMessageAndCustomer(
+                    userId = currentUserId,
+                    phoneNumber = phoneNumber,
+                    displayName = displayName,
+                    text = incomingText,
+                    direction = MessageDirection.INCOMING,
+                    senderType = SenderType.CUSTOMER,
+                    deliveryStatus = DeliveryStatus.RECEIVED
+                )
+                val customerId = customerRes.getOrThrow()
+
+                val workspace = (workspaceState.value as? UiState.Success)?.data
+                val settings = (assistantSettingsState.value as? UiState.Success)?.data ?: AssistantSettings()
+                val existingCustomer = (customersState.value as? UiState.Success)?.data?.firstOrNull { it.id == customerId }
+
+                val excluded = settings.excludedNumbers
+                    .split(",", "،", "\n")
+                    .map { it.replace(Regex("[^0-9]"), "") }
+                    .filter { it.isNotEmpty() }
+                val cleanIncomingPhone = phoneNumber.replace(Regex("[^0-9]"), "")
+
+                if (workspace?.assistantActive != true || !settings.autoReplyEnabled) {
+                    _banner.value = ActionBanner("تم تسجيل رسالة العميل. المساعد التلقائي متوقف حالياً.")
+                    _isBusy.value = false
+                    return@launch
+                }
+                if (existingCustomer?.aiPaused == true) {
+                    _banner.value = ActionBanner("تم تسجيل رسالة العميل. الذكاء الاصطناعي متوقف لهذا العميل.")
+                    _isBusy.value = false
+                    return@launch
+                }
+                if (cleanIncomingPhone in excluded) {
+                    _banner.value = ActionBanner("تم تسجيل الرسالة؛ هذا الرقم ضمن قائمة الاستثناء من الرد التلقائي.")
+                    _isBusy.value = false
+                    return@launch
+                }
+
+                val businessProfile = (businessProfileState.value as? UiState.Success)?.data
+                val knowledge = (knowledgeItemsState.value as? UiState.Success)?.data.orEmpty()
+
+                val aiOutput = aiEngine.generateCustomerReply(
+                    incomingMessage = incomingText,
+                    history = history,
+                    businessProfile = businessProfile,
+                    knowledgeItems = knowledge,
+                    settings = settings,
+                    customerName = displayName.ifBlank { phoneNumber },
+                    onStreamingChunk = { chunk -> _streamingDraft.value = chunk }
+                )
+
+                var deliveryStatus = DeliveryStatus.SENT
+                var wamid = ""
+                var sendErr = ""
+                val config = (whatsAppConfigState.value as? UiState.Success)?.data
+
+                if (sendReplyViaWhatsApp && config?.statusEnum() == ConnectionStatus.CONNECTED) {
+                    val waRes = whatsAppClient.sendTextMessage(
+                        phoneNumberId = config.phoneNumberId,
+                        accessToken = config.accessToken,
+                        recipientPhone = phoneNumber,
+                        text = aiOutput.replyText
+                    )
+                    if (waRes.success) {
+                        wamid = waRes.messageId
+                    } else {
+                        deliveryStatus = DeliveryStatus.FAILED
+                        sendErr = waRes.errorMessage
+                    }
+                }
+
+                repository.recordMessageAndCustomer(
+                    userId = currentUserId,
+                    phoneNumber = phoneNumber,
+                    displayName = displayName,
+                    text = aiOutput.replyText,
+                    direction = MessageDirection.OUTGOING,
+                    senderType = SenderType.AI,
+                    deliveryStatus = deliveryStatus,
+                    whatsappMessageId = wamid,
+                    errorMessage = sendErr,
+                    needsHuman = aiOutput.shouldHandoffToHuman
+                )
+
+                repository.logActivity(
+                    userId = currentUserId,
+                    eventType = if (aiOutput.shouldHandoffToHuman) LogEventType.HANDOFF else LogEventType.AI_REPLY,
+                    title = if (aiOutput.shouldHandoffToHuman) "تحويل محادثة للتدخل البشري" else "رد تلقائي عبر Gemini (${aiOutput.modelUsed})",
+                    details = "العميل: $phoneNumber",
+                    status = if (deliveryStatus == DeliveryStatus.FAILED) LogStatus.WARNING else LogStatus.SUCCESS
+                )
+
+                _banner.value = if (deliveryStatus == DeliveryStatus.FAILED) {
+                    ActionBanner("تم توليد الرد وحفظه، لكن فشل الإرسال لواتساب: $sendErr", isError = true)
+                } else {
+                    ActionBanner("تم توليد رد Gemini وحفظ السياق بنجاح")
+                }
+            } catch (e: TimeoutCancellationException) {
+                _banner.value = ActionBanner("انتهت مهلة Gemini أثناء توليد الرد", isError = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed AI auto-reply flow", e)
+                _banner.value = ActionBanner(e.localizedMessage ?: "حدث خطأ أثناء معالجة الرد الذكي", isError = true)
+            } finally {
+                _streamingDraft.value = ""
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun toggleCustomerAiPaused(customer: Customer) {
+        viewModelScope.launch {
+            val nextPaused = !customer.aiPaused
+            val nextStatus = if (nextPaused) CustomerStatus.PAUSED else CustomerStatus.ACTIVE
+            repository.updateCustomerControl(
+                userId = currentUserId,
+                customerId = customer.id,
+                aiPaused = nextPaused,
+                status = nextStatus
+            ).onSuccess {
+                _banner.value = ActionBanner(
+                    if (nextPaused) "تم إيقاف AI للعميل ${customer.displayName}" else "تم تفعيل AI للعميل ${customer.displayName}"
+                )
+            }
+        }
+    }
+
+    fun escalateCustomerToHuman(customer: Customer) {
+        viewModelScope.launch {
+            repository.updateCustomerControl(
+                userId = currentUserId,
+                customerId = customer.id,
+                aiPaused = true,
+                needsHuman = true,
+                status = CustomerStatus.HANDOFF
+            ).onSuccess {
+                repository.logActivity(
+                    userId = currentUserId,
+                    eventType = LogEventType.HANDOFF,
+                    title = "تحويل المحادثة إلى الإدارة",
+                    details = "${customer.displayName} (${customer.phoneNumber})",
+                    status = LogStatus.WARNING
+                )
+                _banner.value = ActionBanner("تم تحويل المحادثة إلى التدخل البشري")
+            }
+        }
+    }
+
+    fun updateCustomerNotes(customerId: String, notes: String) {
+        viewModelScope.launch {
+            repository.updateCustomerControl(
+                userId = currentUserId,
+                customerId = customerId,
+                adminNotes = notes
+            ).onSuccess {
+                _banner.value = ActionBanner("تم حفظ ملاحظات العميل")
+            }
+        }
+    }
+
+    fun deleteCustomer(customerId: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deleteCustomerAndMessages(currentUserId, customerId)
+                .onSuccess {
+                    _banner.value = ActionBanner("تم حذف العميل وسجل محادثاته نهائياً")
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "تعذر حذف العميل", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+}

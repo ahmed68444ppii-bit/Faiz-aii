@@ -1,0 +1,20 @@
+{
+  "name": "faiz-ai-backend",
+  "version": "1.0.0",
+  "description": "FAIZ AI 24/7 WhatsApp Business Cloud API & Gemini Webhook Server for Google Cloud Run",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.0.2",
+    "helmet": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
