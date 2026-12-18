@@ -311,6 +311,40 @@ fun WhatsAppConnectScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NavyCardElevated,
+                            border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "إذا كان الزر رمادياً أو ظهر «إعداد مقيّد»:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AmberWarning,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "1) اضغط أولاً «سماح بالوصول لواتساب الآن» وحاول تفعيل FAIZ AI حتى تظهر رسالة الحظر.\n2) ثم اضغط الزر بالأسفل لفتح «معلومات التطبيق» ← اضغط ⋮ بالأعلى ← «السماح بالإعدادات المقيدة».\n3) ارجع هنا واضغط «سماح بالوصول لواتساب الآن» وفعّل FAIZ AI.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                                OutlinedButton(
+                                    onClick = { DirectWhatsAppPrefs.openAppDetailsSettings(context) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("open_app_info_restricted_button")
+                                ) {
+                                    Text("فتح معلومات التطبيق (لإلغاء القيد)", color = AmberWarning)
+                                }
+                            }
+                        }
                     }
                 }
             }

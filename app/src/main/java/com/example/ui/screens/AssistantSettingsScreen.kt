@@ -21,8 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -42,9 +45,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.auth.disableCustomDebugToken
+import com.example.auth.enableCustomDebugToken
+import com.example.auth.getActiveAppCheckProviderLabel
+import com.example.auth.getOrCreateDeviceDebugToken
+import com.example.auth.isCustomDebugTokenEnabled
+import com.example.auth.openFirebaseAppCheckConsole
 import com.example.data.model.AssistantSettings
 import com.example.data.model.ReplyLength
 import com.example.data.model.ReplyStyle
@@ -282,6 +294,93 @@ fun AssistantSettingsScreen(
                             Text("حفظ إعدادات المساعد", fontWeight = FontWeight.Bold)
                         }
                     }
+                }
+            }
+
+            item {
+                val context = LocalContext.current
+                val clipboard = LocalClipboardManager.current
+                val deviceToken = remember(context) { getOrCreateDeviceDebugToken(context) }
+                var customDebugEnabled by remember { mutableStateOf(isCustomDebugTokenEnabled(context)) }
+                var copiedOnce by remember { mutableStateOf(false) }
+
+                FaizCard {
+                    SectionHeader(
+                        title = "ربط Firebase و Gemini App Check",
+                        icon = Icons.Default.Security,
+                        accent = EmeraldWhatsApp,
+                        subtitle = "المزوّد الحالي: ${getActiveAppCheckProviderLabel()}"
+                    )
+                    Text(
+                        text = "رمز الجهاز (Debug Token):\n$deviceToken",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary
+                    )
+                    Button(
+                        onClick = {
+                            val token = enableCustomDebugToken(context)
+                            clipboard.setText(AnnotatedString(token))
+                            customDebugEnabled = true
+                            copiedOnce = true
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldWhatsApp,
+                            contentColor = NavyVoid
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_copy_debug_token_button")
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (copiedOnce) "تم التفعيل والنسخ ✓ — أعد فتح التطبيق"
+                            else "تفعيل ونسخ رمز الجهاز",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { openFirebaseAppCheckConsole(context) },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, CyanGlow),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_open_appcheck_button")
+                        ) {
+                            Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = CyanGlow)
+                            Spacer(Modifier.width(6.dp))
+                            Text("فتح Firebase", color = CyanGlow)
+                        }
+                        if (customDebugEnabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    disableCustomDebugToken(context)
+                                    customDebugEnabled = false
+                                    copiedOnce = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, AmberWarning),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_reset_appcheck_button")
+                            ) {
+                                Text("الوضع التلقائي", color = AmberWarning)
+                            }
+                        }
+                    }
+                    Text(
+                        text = "خطوة لمرة واحدة فقط: افتح Firebase ← اختر com.aistudio.faizai.wxbkmp ← Manage debug tokens ← Add debug token ← الصق الرمز ثم أعد فتح التطبيق.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
                 }
             }
 

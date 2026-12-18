@@ -23,15 +23,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -53,9 +57,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.auth.enableCustomDebugToken
+import com.example.auth.getActiveAppCheckProviderLabel
+import com.example.auth.getOrCreateDeviceDebugToken
+import com.example.auth.isCustomDebugTokenEnabled
+import com.example.auth.openFirebaseAppCheckConsole
 import com.example.data.model.BusinessProfile
 import com.example.data.model.KnowledgeCategory
 import com.example.data.model.KnowledgeItem
@@ -504,8 +516,105 @@ fun BusinessInfoScreen(
                                 }
                             }
                             is UiState.Error -> {
+                                val context = LocalContext.current
+                                val clipboard = LocalClipboardManager.current
+                                val isAppCheckError = aiTestState.message.contains("app check", ignoreCase = true) ||
+                                    aiTestState.message.contains("token is invalid", ignoreCase = true) ||
+                                    aiTestState.message.contains("403", ignoreCase = true)
+                                var debugEnabled by remember { mutableStateOf(isCustomDebugTokenEnabled(context)) }
+                                var copiedFeedback by remember { mutableStateOf(false) }
+                                val deviceToken = remember(context) { getOrCreateDeviceDebugToken(context) }
+
                                 FaizCard(borderColor = MaterialTheme.colorScheme.error) {
                                     Text(aiTestState.message, color = MaterialTheme.colorScheme.error)
+                                    if (isAppCheckError) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = NavyCardElevated,
+                                            border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.45f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Security,
+                                                        contentDescription = null,
+                                                        tint = CyanGlow,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Text(
+                                                        text = "الحل النهائي لتشغيل Gemini على جوالك:",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = CyanGlow,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (debugEnabled) {
+                                                        "المزوّد الحالي: ${getActiveAppCheckProviderLabel()} (تم تفعيل رمز الجهاز)"
+                                                    } else {
+                                                        "المزوّد الحالي: ${getActiveAppCheckProviderLabel()}"
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = TextMuted
+                                                )
+                                                Text(
+                                                    text = "رمز الجهاز (Debug Token):\n$deviceToken",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = TextPrimary
+                                                )
+                                                Button(
+                                                    onClick = {
+                                                        val token = enableCustomDebugToken(context)
+                                                        clipboard.setText(AnnotatedString(token))
+                                                        debugEnabled = true
+                                                        copiedFeedback = true
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = EmeraldWhatsApp,
+                                                        contentColor = NavyVoid
+                                                    ),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .testTag("activate_copy_debug_token_button")
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = null)
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        if (copiedFeedback) "تم النسخ والتفعيل ✓ — أغلق التطبيق وافتحه"
+                                                        else "تفعيل ونسخ رمز الجهاز",
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { openFirebaseAppCheckConsole(context) },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    border = BorderStroke(1.dp, CyanGlow),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(48.dp)
+                                                        .testTag("open_firebase_appcheck_button")
+                                                ) {
+                                                    Icon(Icons.Default.OpenInBrowser, contentDescription = null, tint = CyanGlow)
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("فتح Firebase App Check", color = CyanGlow)
+                                                }
+                                                Text(
+                                                    text = "1) افتح Firebase App Check ← اختر com.aistudio.faizai.wxbkmp ← القائمة ⋮ ← Manage debug tokens ← Add debug token ← الصق الرمز واضغط Save.\n2) أغلق التطبيق تماماً وافتحه من جديد.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = TextSecondary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             is UiState.Success -> {
