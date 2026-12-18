@@ -43,11 +43,18 @@ jobs:
 
       - name: Ensure CI debug keystore exists
         shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64_SECRET: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
+            if [ -n "$DEBUG_KEYSTORE_BASE64_SECRET" ]; then
+              echo "Restoring debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64..."
+              printf '%s' "$DEBUG_KEYSTORE_BASE64_SECRET" | tr -d '[:space:]' | base64 -d > debug.keystore
+            elif [ -f debug.keystore.base64 ]; then
+              echo "Restoring debug.keystore from debug.keystore.base64..."
               base64 -d debug.keystore.base64 > debug.keystore
             else
+              echo "WARNING: Neither debug.keystore.base64 nor DEBUG_KEYSTORE_BASE64 secret found; generating temporary debug keystore (Google Sign-In SHA-1 will differ)."
               keytool -genkeypair -noprompt \
                 -keystore debug.keystore \
                 -storepass android \
@@ -59,6 +66,32 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1|SHA256" || true
+
+      - name: Ensure google-services.json exists
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
+              echo "Restoring app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON..."
+              printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
+            elif [ -n "$GOOGLE_SERVICES_JSON_BASE64_SECRET" ]; then
+              echo "Restoring app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON_BASE64..."
+              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64_SECRET" | tr -d '[:space:]' | base64 -d > app/google-services.json
+            else
+              echo "================ FAILURE SUMMARY ================"
+              echo "ERROR: app/google-services.json is missing from the GitHub repository!"
+              echo "AI Studio skips google-services.json when syncing to GitHub."
+              echo "Fix: In GitHub repo Settings -> Secrets and variables -> Actions -> New repository secret,"
+              echo "add secret name: GOOGLE_SERVICES_JSON (paste contents of app/google-services.json), then re-run this workflow."
+              echo "================================================="
+              exit 1
+            fi
+          fi
+          ls -la app/google-services.json
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -67,7 +100,7 @@ jobs:
         shell: bash
         run: |
           java -version
-          ls -la app/google-services.json || true
+          ls -la app/google-services.json
 
           GRADLE_FLAGS=(
             :app:assembleDebug
