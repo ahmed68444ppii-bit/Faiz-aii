@@ -6,8 +6,12 @@ import com.example.data.model.ActivityLog
 import com.example.data.model.AssistantSettings
 import com.example.data.model.BusinessProfile
 import com.example.data.model.ChatMessage
+import com.example.data.model.ComplaintCategory
+import com.example.data.model.ComplaintPriority
+import com.example.data.model.ComplaintStatus
 import com.example.data.model.ConnectionStatus
 import com.example.data.model.Customer
+import com.example.data.model.CustomerComplaint
 import com.example.data.model.CustomerStatus
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.KnowledgeItem
@@ -625,6 +629,115 @@ class FaizRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeComplaints(userId: String): Flow<List<CustomerComplaint>> = flow {
+        verifyOwner(userId)
+        val path = "users/$userId/complaints"
+        emitAll(
+            userDoc(userId).collection("complaints")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(CustomerComplaint::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .withFirestoreErrorLogging(userId, OperationType.LIST, path)
+        )
+    }
+
+    suspend fun createComplaint(
+        userId: String,
+        phoneNumber: String,
+        customerName: String,
+        subject: String,
+        messageText: String,
+        category: ComplaintCategory = ComplaintCategory.SERVICE,
+        priority: ComplaintPriority = ComplaintPriority.HIGH,
+        source: String = "WHATSAPP"
+    ): Result<String> {
+        val col = userDoc(userId).collection("complaints")
+        val path = "users/$userId/complaints"
+        return try {
+            verifyOwner(userId)
+            val cleanPhone = phoneNumber.trim()
+            require(cleanPhone.length >= 3) { "رقم هاتف العميل قصير جداً" }
+            require(messageText.isNotBlank()) { "نص الشكوى مطلوب" }
+            val customerId = normalizeCustomerId(cleanPhone)
+            val docRef = col.document()
+            val safeSource = if (source == "MANUAL") "MANUAL" else "WHATSAPP"
+            val payload = mapOf(
+                "customerId" to customerId,
+                "phoneNumber" to cleanPhone.take(32),
+                "customerName" to customerName.trim().ifBlank { cleanPhone }.take(120),
+                "subject" to subject.trim().ifBlank { messageText.trim().take(80) }.take(200),
+                "messageText" to messageText.trim().take(4096),
+                "category" to category.name,
+                "priority" to priority.name,
+                "status" to ComplaintStatus.OPEN.name,
+                "source" to safeSource,
+                "resolutionNote" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            logActivity(
+                userId = userId,
+                eventType = LogEventType.COMPLAINT,
+                title = "تم تسجيل شكوى عميل (${if (safeSource == "WHATSAPP") "واتساب" else "يدوي"})",
+                details = "${customerName.trim().ifBlank { cleanPhone }}: ${subject.trim().take(80)}",
+                status = LogStatus.WARNING
+            )
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateComplaint(
+        userId: String,
+        complaintId: String,
+        status: ComplaintStatus? = null,
+        priority: ComplaintPriority? = null,
+        category: ComplaintCategory? = null,
+        resolutionNote: String? = null,
+        subject: String? = null
+    ): Result<Unit> {
+        val path = "users/$userId/complaints/$complaintId"
+        return try {
+            verifyOwner(userId)
+            require(complaintId.isNotBlank())
+            val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            if (status != null) updates["status"] = status.name
+            if (priority != null) updates["priority"] = priority.name
+            if (category != null) updates["category"] = category.name
+            if (resolutionNote != null) updates["resolutionNote"] = resolutionNote.trim().take(2000)
+            if (subject != null && subject.isNotBlank()) updates["subject"] = subject.trim().take(200)
+            userDoc(userId).collection("complaints").document(complaintId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteComplaint(userId: String, complaintId: String): Result<Unit> {
+        val path = "users/$userId/complaints/$complaintId"
+        return try {
+            verifyOwner(userId)
+            require(complaintId.isNotBlank())
+            userDoc(userId).collection("complaints").document(complaintId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

@@ -155,12 +155,36 @@ service cloud.firestore {
 
     // 8. ActivityLog validation
     function isValidActivityLog(data) {
-      return data.eventType in ['WHATSAPP_CONNECT', 'WHATSAPP_SEND', 'AI_REPLY', 'HANDOFF', 'SYSTEM', 'ERROR'] &&
+      return data.eventType in ['WHATSAPP_CONNECT', 'WHATSAPP_SEND', 'AI_REPLY', 'HANDOFF', 'COMPLAINT', 'SYSTEM', 'ERROR'] &&
              data.title is string &&
              data.title.size() >= 1 &&
              data.title.size() <= 160 &&
              data.status in ['SUCCESS', 'WARNING', 'ERROR'] &&
              isOptionalString(data, 'details', 1000);
+    }
+
+    // 9. CustomerComplaint validation
+    function isValidComplaint(data) {
+      return data.customerId is string &&
+             data.customerId.size() >= 1 &&
+             data.customerId.size() <= 128 &&
+             data.phoneNumber is string &&
+             data.phoneNumber.size() >= 3 &&
+             data.phoneNumber.size() <= 32 &&
+             data.customerName is string &&
+             data.customerName.size() >= 1 &&
+             data.customerName.size() <= 120 &&
+             data.subject is string &&
+             data.subject.size() >= 1 &&
+             data.subject.size() <= 200 &&
+             data.messageText is string &&
+             data.messageText.size() >= 1 &&
+             data.messageText.size() <= 4096 &&
+             data.category in ['SERVICE', 'DELIVERY', 'PRICING', 'REFUND', 'TECHNICAL', 'OTHER'] &&
+             data.priority in ['LOW', 'MEDIUM', 'HIGH'] &&
+             data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED'] &&
+             data.source in ['WHATSAPP', 'MANUAL'] &&
+             isOptionalString(data, 'resolutionNote', 2000);
     }
 
     // User Workspace Root
@@ -332,6 +356,29 @@ service cloud.firestore {
 
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Customer Complaints from WhatsApp / Manual
+      match /complaints/{complaintId} {
+        allow get: if isOwner(userId) && isValidId(complaintId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(complaintId) &&
+                         incoming().keys().hasAll(['customerId', 'phoneNumber', 'customerName', 'subject', 'messageText', 'category', 'priority', 'status', 'source', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['customerId', 'phoneNumber', 'customerName', 'subject', 'messageText', 'category', 'priority', 'status', 'source', 'resolutionNote', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidComplaint(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(complaintId) &&
+                         isValidComplaint(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'category', 'resolutionNote', 'subject', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(complaintId);
       }
     }
   }

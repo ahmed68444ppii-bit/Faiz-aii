@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.data.model.AssistantSettings
 import com.example.data.model.BusinessProfile
 import com.example.data.model.ChatMessage
+import com.example.data.model.ComplaintCategory
 import com.example.data.model.KnowledgeItem
 import com.example.data.model.ReplyLength
 import com.example.data.model.ReplyStyle
@@ -43,10 +44,19 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
+private val COMPLAINT_KEYWORDS = listOf(
+    "شكوى", "اشتكي", "أشتكي", "شاك", "مشكلة", "عطل", "خراب", "خربان",
+    "تأخير", "تأخر", "متأخر", "ما وصل", "لم يصل", "ناقص", "مكسور",
+    "سيئ", "رديء", "غلط", "خطأ", "استرجاع", "ترجيع", "تعويض",
+    "نصب", "غش", "زعلان", "مستاء", "متضرر", "complaint", "broken", "refund"
+)
+
 data class AiReplyOutput(
     val replyText: String,
     val shouldHandoffToHuman: Boolean,
-    val modelUsed: String
+    val modelUsed: String,
+    val complaintDetected: Boolean = false,
+    val suggestedComplaintCategory: ComplaintCategory = ComplaintCategory.SERVICE
 )
 
 class FaizAiEngine {
@@ -170,7 +180,8 @@ class FaizAiEngine {
 5. أسلوب الرد المطلوب: $styleDesc.
 6. طول الرد المطلوب: $lengthDesc.
 7. لا تكرر نفس العبارات الترحيبية في كل رسالة داخل المحادثة نفسها، ورد بشكل بشري طبيعي.
-8. إذا طلب العميل التحدث مع موظف/مدير أو كانت لديه شكوى حساسة أو احتاج تدخل بشري، أجب بلطف وأنهِ ردك بالوسم المخفي [HANDOFF_REQUIRED] فقط في هذه الحالة.
+8. إذا طلب العميل التحدث مع موظف/مدير أو احتاج تدخل بشري، أنهِ ردك بالوسم المخفي [HANDOFF_REQUIRED].
+9. إذا عبّر العميل عن شكوى أو استياء أو مشكلة أو تأخير أو تلف في الطلب/الخدمة، أنهِ ردك أيضاً بالوسم المخفي [COMPLAINT_DETECTED] حتى يتم تسجيلها في قسم شكاوى العملاء فوراً.
 
 معلومات العمل المعتمدة:
 $businessContext
@@ -195,6 +206,9 @@ $businessContext
             .filter { it.isNotEmpty() }
         val keywordTriggered = activeSettings.humanHandoffEnabled &&
             keywords.any { kw -> incomingMessage.contains(kw, ignoreCase = true) }
+        val complaintKeywordTriggered = COMPLAINT_KEYWORDS.any { kw ->
+            incomingMessage.contains(kw, ignoreCase = true)
+        }
 
         val systemInstruction = buildSystemInstruction(
             businessProfile = businessProfile,
@@ -222,22 +236,54 @@ $businessContext
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     buffer.append(delta)
-                    onStreamingChunk(buffer.toString().replace("[HANDOFF_REQUIRED]", "").trim())
+                    onStreamingChunk(
+                        buffer.toString()
+                            .replace("[HANDOFF_REQUIRED]", "")
+                            .replace("[COMPLAINT_DETECTED]", "")
+                            .trim()
+                    )
                 }
             }
             buffer.toString() to modelName
         }
 
         val aiRequestedHandoff = rawReply.contains("[HANDOFF_REQUIRED]")
-        val cleanReply = rawReply.replace("[HANDOFF_REQUIRED]", "").trim()
+        val aiDetectedComplaint = rawReply.contains("[COMPLAINT_DETECTED]")
+        val cleanReply = rawReply
+            .replace("[HANDOFF_REQUIRED]", "")
+            .replace("[COMPLAINT_DETECTED]", "")
+            .trim()
         if (cleanReply.isBlank()) {
             throw IllegalStateException("لم يُرجع Gemini نص رد صالحاً. يرجى المحاولة مرة أخرى.")
         }
 
+        val category = inferComplaintCategory(incomingMessage)
+
         return AiReplyOutput(
             replyText = cleanReply,
             shouldHandoffToHuman = keywordTriggered || aiRequestedHandoff,
-            modelUsed = usedModel
+            modelUsed = usedModel,
+            complaintDetected = complaintKeywordTriggered || aiDetectedComplaint,
+            suggestedComplaintCategory = category
         )
+    }
+
+    fun isComplaintKeyword(message: String): Boolean {
+        return COMPLAINT_KEYWORDS.any { kw -> message.contains(kw, ignoreCase = true) }
+    }
+
+    fun inferComplaintCategory(message: String): ComplaintCategory {
+        val m = message.lowercase()
+        return when {
+            listOf("تأخير", "تأخر", "متأخر", "ما وصل", "لم يصل", "توصيل", "شحن", "مندوب").any { it in m } ->
+                ComplaintCategory.DELIVERY
+            listOf("استرجاع", "ترجيع", "استبدال", "تعويض", "refund").any { it in m } ->
+                ComplaintCategory.REFUND
+            listOf("سعر", "غالي", "فاتورة", "خصم", "فلوس", "دفع", "مبلغ").any { it in m } ->
+                ComplaintCategory.PRICING
+            listOf("عطل", "خراب", "خربان", "مكسور", "لا يعمل", "تطبيق", "موقع", "تقني").any { it in m } ->
+                ComplaintCategory.TECHNICAL
+            else -> ComplaintCategory.SERVICE
+        }
     }
 }

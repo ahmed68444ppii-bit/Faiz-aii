@@ -148,13 +148,33 @@
       "description": "Audit log of WhatsApp API tests, AI replies, handoffs, and errors.",
       "type": "object",
       "properties": {
-        "eventType": { "type": "string", "enum": ["WHATSAPP_CONNECT", "WHATSAPP_SEND", "AI_REPLY", "HANDOFF", "SYSTEM", "ERROR"] },
+        "eventType": { "type": "string", "enum": ["WHATSAPP_CONNECT", "WHATSAPP_SEND", "AI_REPLY", "HANDOFF", "COMPLAINT", "SYSTEM", "ERROR"] },
         "title": { "type": "string" },
         "details": { "type": "string" },
         "status": { "type": "string", "enum": ["SUCCESS", "WARNING", "ERROR"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["eventType", "title", "status", "createdAt"]
+    },
+    "CustomerComplaint": {
+      "title": "CustomerComplaint",
+      "description": "WhatsApp or manually logged customer complaint with triage status and admin resolution.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "subject": { "type": "string" },
+        "messageText": { "type": "string" },
+        "category": { "type": "string", "enum": ["SERVICE", "DELIVERY", "PRICING", "REFUND", "TECHNICAL", "OTHER"] },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "source": { "type": "string", "enum": ["WHATSAPP", "MANUAL"] },
+        "resolutionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "phoneNumber", "customerName", "subject", "messageText", "category", "priority", "status", "source", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -189,6 +209,10 @@
     "/users/{userId}/activityLogs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },
       "description": "Operational and error audit logs scoped to userId."
+    },
+    "/users/{userId}/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/CustomerComplaint" },
+      "description": "Customer complaints arriving from WhatsApp or logged by the business owner."
     }
   }
 }

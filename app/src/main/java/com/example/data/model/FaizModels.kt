@@ -111,6 +111,7 @@ enum class LogEventType(val arabicLabel: String) {
     WHATSAPP_SEND("إرسال واتساب"),
     AI_REPLY("رد Gemini"),
     HANDOFF("تحويل بشري"),
+    COMPLAINT("شكوى عميل"),
     SYSTEM("النظام"),
     ERROR("خطأ");
 
@@ -128,6 +129,42 @@ enum class LogStatus {
     companion object {
         fun fromRaw(raw: String?): LogStatus =
             entries.firstOrNull { it.name == raw } ?: SUCCESS
+    }
+}
+
+enum class ComplaintCategory(val arabicLabel: String) {
+    SERVICE("جودة الخدمة"),
+    DELIVERY("التوصيل والتأخير"),
+    PRICING("الأسعار والفواتير"),
+    REFUND("استبدال واسترجاع"),
+    TECHNICAL("مشكلة تقنية"),
+    OTHER("شكوى عامة");
+
+    companion object {
+        fun fromRaw(raw: String?): ComplaintCategory =
+            entries.firstOrNull { it.name == raw } ?: OTHER
+    }
+}
+
+enum class ComplaintPriority(val arabicLabel: String) {
+    LOW("عادية"),
+    MEDIUM("متوسطة"),
+    HIGH("عاجلة");
+
+    companion object {
+        fun fromRaw(raw: String?): ComplaintPriority =
+            entries.firstOrNull { it.name == raw } ?: MEDIUM
+    }
+}
+
+enum class ComplaintStatus(val arabicLabel: String) {
+    OPEN("جديدة"),
+    IN_PROGRESS("قيد المعالجة"),
+    RESOLVED("تم الحل");
+
+    companion object {
+        fun fromRaw(raw: String?): ComplaintStatus =
+            entries.firstOrNull { it.name == raw } ?: OPEN
     }
 }
 
@@ -283,6 +320,28 @@ data class ActivityLog(
 ) {
     fun typeEnum(): LogEventType = LogEventType.fromRaw(eventType)
     fun statusEnum(): LogStatus = LogStatus.fromRaw(status)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CustomerComplaint(
+    @DocumentId val id: String = "",
+    val customerId: String = "",
+    val phoneNumber: String = "",
+    val customerName: String = "",
+    val subject: String = "",
+    val messageText: String = "",
+    val category: String = ComplaintCategory.OTHER.name,
+    val priority: String = ComplaintPriority.HIGH.name,
+    val status: String = ComplaintStatus.OPEN.name,
+    val source: String = "WHATSAPP",
+    val resolutionNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun categoryEnum(): ComplaintCategory = ComplaintCategory.fromRaw(category)
+    fun priorityEnum(): ComplaintPriority = ComplaintPriority.fromRaw(priority)
+    fun statusEnum(): ComplaintStatus = ComplaintStatus.fromRaw(status)
 }
 
 sealed interface UiState<out T> {

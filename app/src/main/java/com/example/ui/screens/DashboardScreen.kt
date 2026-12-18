@@ -95,10 +95,12 @@ fun DashboardScreen(
     customersState: UiState<List<Customer>>,
     logsState: UiState<List<ActivityLog>>,
     isBusy: Boolean,
+    openComplaintsCount: Int = 0,
     onToggleAssistant: (Boolean) -> Unit,
     onOpenCustomerChat: (Customer) -> Unit,
     onNavigateToWhatsApp: () -> Unit,
-    onNavigateToBusinessInfo: () -> Unit
+    onNavigateToBusinessInfo: () -> Unit,
+    onNavigateToComplaints: () -> Unit = {}
 ) {
     val workspace = (workspaceState as? UiState.Success)?.data
     val waConfig = (whatsAppConfigState as? UiState.Success)?.data
@@ -272,6 +274,60 @@ fun DashboardScreen(
                                     Text("معلوماتي")
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (openComplaintsCount > 0) {
+                item {
+                    Surface(
+                        onClick = onNavigateToComplaints,
+                        shape = RoundedCornerShape(18.dp),
+                        color = NavyCard,
+                        border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_complaints_alert")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CrimsonError.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "شكاوى العملاء",
+                                    tint = CrimsonError,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "لديك $openComplaintsCount شكاوى عملاء تحتاج للمتابعة",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "اضغط لفتح قسم شكاوى العملاء والرد عبر واتساب",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted
+                                )
+                            }
+                            StatusPill(
+                                label = "الشكاوى",
+                                active = false,
+                                activeColor = EmeraldWhatsApp,
+                                inactiveColor = CrimsonError
+                            )
                         }
                     }
                 }

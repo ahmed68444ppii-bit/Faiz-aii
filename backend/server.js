@@ -88,6 +88,26 @@ async function sendWhatsAppWithRetry(phoneNumberId, accessToken, toPhone, text, 
   return { success: false, error: lastError || "Unknown WhatsApp send error" };
 }
 
+function detectComplaintKeyword(text) {
+  const keywords = [
+    "شكوى", "اشتكي", "أشتكي", "شاك", "مشكلة", "عطل", "خراب", "خربان",
+    "تأخير", "تأخر", "متأخر", "ما وصل", "لم يصل", "ناقص", "مكسور",
+    "سيئ", "رديء", "غلط", "خطأ", "استرجاع", "ترجيع", "تعويض",
+    "نصب", "غش", "زعلان", "مستاء", "متضرر", "complaint", "broken", "refund"
+  ];
+  const lower = String(text || "").toLowerCase();
+  return keywords.some((kw) => lower.includes(kw));
+}
+
+function inferComplaintCategory(text) {
+  const lower = String(text || "").toLowerCase();
+  if (["تأخير", "تأخر", "متأخر", "ما وصل", "لم يصل", "توصيل", "شحن", "مندوب"].some((k) => lower.includes(k))) return "DELIVERY";
+  if (["استرجاع", "ترجيع", "استبدال", "تعويض", "refund"].some((k) => lower.includes(k))) return "REFUND";
+  if (["سعر", "غالي", "فاتورة", "خصم", "فلوس", "دفع", "مبلغ"].some((k) => lower.includes(k))) return "PRICING";
+  if (["عطل", "خراب", "خربان", "مكسور", "لا يعمل", "تقني"].some((k) => lower.includes(k))) return "TECHNICAL";
+  return "SERVICE";
+}
+
 function buildSystemInstruction(businessProfile, knowledgeItems, settings, customerName) {
   const persona = settings?.personaName || "مساعد FAIZ AI";
   const style = settings?.replyStyle || "PROFESSIONAL";
@@ -123,7 +143,8 @@ function buildSystemInstruction(businessProfile, knowledgeItems, settings, custo
 2. ممنوع اختراع أسعار أو عروض أو معلومات غير موجودة. إذا لم تتوفر الإجابة، وضح للعميل أنك تحتاج للتأكد من الإدارة.
 3. افهم العربية الفصحى واللهجات الخليجية واليمنية والأخطاء الإملائية.
 4. أسلوب الرد: ${style} | طول الرد: ${length}.
-5. إذا طلب العميل التحدث مع موظف بشري أو أبدى شكوى حساسة، أضف [HANDOFF_REQUIRED] في نهاية ردك.
+5. إذا طلب العميل التحدث مع موظف بشري، أضف [HANDOFF_REQUIRED] في نهاية ردك.
+6. إذا عبّر العميل عن شكوى أو استياء أو تأخير أو مشكلة في الطلب/الخدمة، أضف [COMPLAINT_DETECTED] في نهاية ردك.
 
 معلومات العمل:
 ${lines.join("\n")}
@@ -291,6 +312,33 @@ app.post("/webhook", async (req, res) => {
         createdAt: FieldValue.serverTimestamp(),
       });
 
+      const keywordComplaint = detectComplaintKeyword(textBody);
+      let complaintLogged = false;
+      if (keywordComplaint) {
+        await userRef.collection("complaints").add({
+          customerId,
+          phoneNumber: fromPhone,
+          customerName: contactName,
+          subject: textBody.slice(0, 80),
+          messageText: textBody,
+          category: inferComplaintCategory(textBody),
+          priority: "HIGH",
+          status: "OPEN",
+          source: "WHATSAPP",
+          resolutionNote: "",
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        await userRef.collection("activityLogs").add({
+          eventType: "COMPLAINT",
+          title: `شكوى جديدة من ${contactName} عبر واتساب`,
+          details: textBody.slice(0, 200),
+          status: "WARNING",
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        complaintLogged = true;
+      }
+
       const excluded = String(settings.excludedNumbers || "")
         .split(/[,،\n]/)
         .map((s) => s.replace(/[^0-9]/g, ""))
@@ -328,8 +376,36 @@ app.post("/webhook", async (req, res) => {
 
       const rawReply = aiRes.text || "";
       const needsHuman = rawReply.includes("[HANDOFF_REQUIRED]");
-      const cleanReply = rawReply.replace("[HANDOFF_REQUIRED]", "").trim();
+      const aiComplaint = rawReply.includes("[COMPLAINT_DETECTED]");
+      const cleanReply = rawReply
+        .replace(/\[HANDOFF_REQUIRED\]/g, "")
+        .replace(/\[COMPLAINT_DETECTED\]/g, "")
+        .trim();
       if (!cleanReply) continue;
+
+      if (aiComplaint && !complaintLogged) {
+        await userRef.collection("complaints").add({
+          customerId,
+          phoneNumber: fromPhone,
+          customerName: contactName,
+          subject: textBody.slice(0, 80),
+          messageText: textBody,
+          category: inferComplaintCategory(textBody),
+          priority: "HIGH",
+          status: "OPEN",
+          source: "WHATSAPP",
+          resolutionNote: "",
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        await userRef.collection("activityLogs").add({
+          eventType: "COMPLAINT",
+          title: `شكوى عميل من ${contactName} عبر واتساب`,
+          details: textBody.slice(0, 200),
+          status: "WARNING",
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      }
 
       const sendResult = await sendWhatsAppWithRetry(
         phoneNumberId,

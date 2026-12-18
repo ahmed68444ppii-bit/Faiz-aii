@@ -275,3 +275,68 @@ test("Owner can manage customers, isolated messages, assistant settings, and act
     aliceDb.collection("users").doc(ALICE_UID).collection("customers").doc("966501112233").delete()
   );
 });
+
+test("Owner can manage WhatsApp customer complaints while cross-user access and invalid updates are denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+  const updated = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("complaints").doc("comp_1").set({
+      customerId: "967770123456",
+      phoneNumber: "967770123456",
+      customerName: "سالم باوزير",
+      subject: "تأخر تسليم الطلب",
+      messageText: "عندي شكوى الطلب متأخر يومين ولم يصلني",
+      category: "DELIVERY",
+      priority: "HIGH",
+      status: "OPEN",
+      source: "WHATSAPP",
+      resolutionNote: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("complaints").doc("comp_1").update({
+      status: "RESOLVED",
+      resolutionNote: "تم التواصل مع المندوب وتسليم الطلب",
+      updatedAt: updated,
+    })
+  );
+
+  // Reject cross-user read/write
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("complaints").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("complaints").doc("comp_1").update({
+      status: "RESOLVED",
+      updatedAt: updated,
+    })
+  );
+
+  // Reject invalid status
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("complaints").doc("comp_2").set({
+      customerId: "967770123456",
+      phoneNumber: "967770123456",
+      customerName: "سالم",
+      subject: "شكوى",
+      messageText: "شكوى",
+      category: "OTHER",
+      priority: "HIGH",
+      status: "INVALID_STATUS",
+      source: "WHATSAPP",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("complaints").doc("comp_1").delete()
+  );
+});
+

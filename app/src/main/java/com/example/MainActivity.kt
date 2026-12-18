@@ -32,13 +32,17 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.ReportProblem
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +83,7 @@ import com.example.auth.authStateFlow
 import com.example.auth.configureAppCheck
 import com.example.auth.signOut
 import com.example.data.ai.FaizAiEngine
+import com.example.data.model.ComplaintStatus
 import com.example.data.model.ConnectionStatus
 import com.example.data.model.UiState
 import com.example.data.network.WhatsAppCloudClient
@@ -87,6 +92,7 @@ import com.example.ui.components.StatusPill
 import com.example.ui.screens.AssistantSettingsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BusinessInfoScreen
+import com.example.ui.screens.ComplaintsScreen
 import com.example.ui.screens.CustomersScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.InboxScreen
@@ -104,6 +110,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.viewmodel.FaizViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -117,6 +124,7 @@ enum class FaizRoute(
     BUSINESS_INFO("business_info", "معلوماتي", Icons.Filled.Business, Icons.Outlined.Business),
     WHATSAPP("whatsapp", "واتساب", Icons.Filled.Link, Icons.Outlined.Link),
     INBOX("inbox", "المحادثات", Icons.Filled.Forum, Icons.Outlined.Forum),
+    COMPLAINTS("complaints", "الشكاوى", Icons.Filled.ReportProblem, Icons.Outlined.ReportProblem),
     CUSTOMERS("customers", "العملاء", Icons.Filled.Group, Icons.Outlined.Group),
     SETTINGS("settings", "الإعدادات", Icons.Filled.Settings, Icons.Outlined.Settings)
 }
@@ -137,7 +145,51 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent() {
-    val auth = remember { Firebase.auth }
+    val context = LocalContext.current
+    val authResult = remember(context) {
+        runCatching {
+            if (FirebaseApp.getApps(context).isEmpty()) {
+                FirebaseApp.initializeApp(context)
+            }
+            Firebase.auth
+        }
+    }
+    val auth = authResult.getOrNull()
+    if (auth == null) {
+        val initErr = authResult.exceptionOrNull()?.localizedMessage ?: "تعذر تهيئة خدمات Firebase"
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(NavyDeep)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = NavyCard,
+                border = BorderStroke(1.dp, CrimsonError)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "تعذر تشغيل خدمات الحساب السحابية",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CrimsonError,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = initErr,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
+        return
+    }
+
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
 
@@ -193,6 +245,7 @@ fun FaizMainShell(
     val assistantSettingsState by viewModel.assistantSettingsState.collectAsStateWithLifecycle()
     val customersState by viewModel.customersState.collectAsStateWithLifecycle()
     val logsState by viewModel.logsState.collectAsStateWithLifecycle()
+    val complaintsState by viewModel.complaintsState.collectAsStateWithLifecycle()
     val banner by viewModel.banner.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val aiTestState by viewModel.aiTestState.collectAsStateWithLifecycle()
@@ -209,13 +262,15 @@ fun FaizMainShell(
     val workspace = (workspaceState as? UiState.Success)?.data
     val waConfig = (whatsAppConfigState as? UiState.Success)?.data
     val waConnected = waConfig?.statusEnum() == ConnectionStatus.CONNECTED || workspace?.whatsappConnected == true
+    val openComplaintsCount = (complaintsState as? UiState.Success)?.data
+        ?.count { it.statusEnum() != ComplaintStatus.RESOLVED } ?: 0
 
     val bottomNavRoutes = listOf(
         FaizRoute.DASHBOARD,
         FaizRoute.BUSINESS_INFO,
         FaizRoute.WHATSAPP,
         FaizRoute.INBOX,
-        FaizRoute.CUSTOMERS
+        FaizRoute.COMPLAINTS
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(NavyDeep)) {
@@ -256,6 +311,16 @@ fun FaizMainShell(
                     },
                     actions = {
                         IconButton(
+                            onClick = { currentRoute = FaizRoute.CUSTOMERS },
+                            modifier = Modifier.testTag("top_customers_button")
+                        ) {
+                            Icon(
+                                imageVector = if (currentRoute == FaizRoute.CUSTOMERS) Icons.Filled.Group else Icons.Outlined.Group,
+                                contentDescription = "قائمة العملاء",
+                                tint = if (currentRoute == FaizRoute.CUSTOMERS) CyanGlow else TextPrimary
+                            )
+                        }
+                        IconButton(
                             onClick = { currentRoute = FaizRoute.SETTINGS },
                             modifier = Modifier.testTag("top_settings_button")
                         ) {
@@ -281,10 +346,25 @@ fun FaizMainShell(
                                 selected = selected,
                                 onClick = { currentRoute = route },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
-                                        contentDescription = route.label
-                                    )
+                                    if (route == FaizRoute.COMPLAINTS && openComplaintsCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(containerColor = CrimsonError, contentColor = TextPrimary) {
+                                                    Text(openComplaintsCount.coerceAtMost(99).toString())
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                                contentDescription = route.label
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                            contentDescription = route.label
+                                        )
+                                    }
                                 },
                                 label = {
                                     Text(
@@ -325,10 +405,25 @@ fun FaizMainShell(
                                 selected = selected,
                                 onClick = { currentRoute = route },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
-                                        contentDescription = route.label
-                                    )
+                                    if (route == FaizRoute.COMPLAINTS && openComplaintsCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(containerColor = CrimsonError, contentColor = TextPrimary) {
+                                                    Text(openComplaintsCount.coerceAtMost(99).toString())
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                                contentDescription = route.label
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (selected) route.selectedIcon else route.unselectedIcon,
+                                            contentDescription = route.label
+                                        )
+                                    }
                                 },
                                 label = { Text(route.label, style = MaterialTheme.typography.labelSmall) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -395,13 +490,15 @@ fun FaizMainShell(
                                 customersState = customersState,
                                 logsState = logsState,
                                 isBusy = isBusy,
+                                openComplaintsCount = openComplaintsCount,
                                 onToggleAssistant = viewModel::toggleAssistant,
                                 onOpenCustomerChat = { customer ->
                                     selectedCustomerId = customer.id
                                     currentRoute = FaizRoute.INBOX
                                 },
                                 onNavigateToWhatsApp = { currentRoute = FaizRoute.WHATSAPP },
-                                onNavigateToBusinessInfo = { currentRoute = FaizRoute.BUSINESS_INFO }
+                                onNavigateToBusinessInfo = { currentRoute = FaizRoute.BUSINESS_INFO },
+                                onNavigateToComplaints = { currentRoute = FaizRoute.COMPLAINTS }
                             )
 
                             FaizRoute.BUSINESS_INFO -> BusinessInfoScreen(
@@ -461,6 +558,20 @@ fun FaizMainShell(
                                 onEscalateCustomer = viewModel::escalateCustomerToHuman,
                                 onUpdateNotes = viewModel::updateCustomerNotes,
                                 onDeleteCustomer = viewModel::deleteCustomer
+                            )
+
+                            FaizRoute.COMPLAINTS -> ComplaintsScreen(
+                                complaintsState = complaintsState,
+                                whatsAppConfigState = whatsAppConfigState,
+                                isBusy = isBusy,
+                                onCreateComplaint = viewModel::createManualComplaint,
+                                onUpdateComplaint = viewModel::updateComplaintDetails,
+                                onReplyViaWhatsApp = viewModel::replyToComplaintViaWhatsApp,
+                                onOpenCustomerChat = { customerId ->
+                                    selectedCustomerId = customerId
+                                    currentRoute = FaizRoute.INBOX
+                                },
+                                onDeleteComplaint = viewModel::deleteComplaint
                             )
 
                             FaizRoute.CUSTOMERS -> CustomersScreen(

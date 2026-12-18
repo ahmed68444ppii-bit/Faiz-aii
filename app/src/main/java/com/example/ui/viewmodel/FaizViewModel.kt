@@ -8,8 +8,12 @@ import com.example.data.model.ActivityLog
 import com.example.data.model.AssistantSettings
 import com.example.data.model.BusinessProfile
 import com.example.data.model.ChatMessage
+import com.example.data.model.ComplaintCategory
+import com.example.data.model.ComplaintPriority
+import com.example.data.model.ComplaintStatus
 import com.example.data.model.ConnectionStatus
 import com.example.data.model.Customer
+import com.example.data.model.CustomerComplaint
 import com.example.data.model.CustomerStatus
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.KnowledgeItem
@@ -89,6 +93,9 @@ class FaizViewModel(
 
     val logsState: StateFlow<UiState<List<ActivityLog>>> =
         repository.observeActivityLogs(currentUserId).toUiStateFlow()
+
+    val complaintsState: StateFlow<UiState<List<CustomerComplaint>>> =
+        repository.observeComplaints(currentUserId).toUiStateFlow()
 
     private val _banner = MutableStateFlow<ActionBanner?>(null)
     val banner: StateFlow<ActionBanner?> = _banner.asStateFlow()
@@ -410,6 +417,20 @@ class FaizViewModel(
                 )
                 val customerId = customerRes.getOrThrow()
 
+                var complaintLogged = false
+                if (aiEngine.isComplaintKeyword(incomingText)) {
+                    repository.createComplaint(
+                        userId = currentUserId,
+                        phoneNumber = phoneNumber,
+                        customerName = displayName,
+                        subject = incomingText.trim().take(80),
+                        messageText = incomingText,
+                        category = aiEngine.inferComplaintCategory(incomingText),
+                        priority = ComplaintPriority.HIGH,
+                        source = "WHATSAPP"
+                    ).onSuccess { complaintLogged = true }
+                }
+
                 val workspace = (workspaceState.value as? UiState.Success)?.data
                 val settings = (assistantSettingsState.value as? UiState.Success)?.data ?: AssistantSettings()
                 val existingCustomer = (customersState.value as? UiState.Success)?.data?.firstOrNull { it.id == customerId }
@@ -421,12 +442,24 @@ class FaizViewModel(
                 val cleanIncomingPhone = phoneNumber.replace(Regex("[^0-9]"), "")
 
                 if (workspace?.assistantActive != true || !settings.autoReplyEnabled) {
-                    _banner.value = ActionBanner("تم تسجيل رسالة العميل. المساعد التلقائي متوقف حالياً.")
+                    _banner.value = ActionBanner(
+                        if (complaintLogged) {
+                            "تم تسجيل رسالة العميل وإضافتها إلى تبويب شكاوى العملاء."
+                        } else {
+                            "تم تسجيل رسالة العميل. المساعد التلقائي متوقف حالياً."
+                        }
+                    )
                     _isBusy.value = false
                     return@launch
                 }
                 if (existingCustomer?.aiPaused == true) {
-                    _banner.value = ActionBanner("تم تسجيل رسالة العميل. الذكاء الاصطناعي متوقف لهذا العميل.")
+                    _banner.value = ActionBanner(
+                        if (complaintLogged) {
+                            "تم تسجيل شكوى العميل في تبويب الشكاوى (الذكاء الاصطناعي متوقف لهذا العميل)."
+                        } else {
+                            "تم تسجيل رسالة العميل. الذكاء الاصطناعي متوقف لهذا العميل."
+                        }
+                    )
                     _isBusy.value = false
                     return@launch
                 }
@@ -448,6 +481,19 @@ class FaizViewModel(
                     customerName = displayName.ifBlank { phoneNumber },
                     onStreamingChunk = { chunk -> _streamingDraft.value = chunk }
                 )
+
+                if (aiOutput.complaintDetected && !complaintLogged) {
+                    repository.createComplaint(
+                        userId = currentUserId,
+                        phoneNumber = phoneNumber,
+                        customerName = displayName,
+                        subject = incomingText.trim().take(80),
+                        messageText = incomingText,
+                        category = aiOutput.suggestedComplaintCategory,
+                        priority = ComplaintPriority.HIGH,
+                        source = "WHATSAPP"
+                    ).onSuccess { complaintLogged = true }
+                }
 
                 var deliveryStatus = DeliveryStatus.SENT
                 var wamid = ""
@@ -479,7 +525,7 @@ class FaizViewModel(
                     deliveryStatus = deliveryStatus,
                     whatsappMessageId = wamid,
                     errorMessage = sendErr,
-                    needsHuman = aiOutput.shouldHandoffToHuman
+                    needsHuman = aiOutput.shouldHandoffToHuman || complaintLogged
                 )
 
                 repository.logActivity(
@@ -490,10 +536,13 @@ class FaizViewModel(
                     status = if (deliveryStatus == DeliveryStatus.FAILED) LogStatus.WARNING else LogStatus.SUCCESS
                 )
 
-                _banner.value = if (deliveryStatus == DeliveryStatus.FAILED) {
-                    ActionBanner("تم توليد الرد وحفظه، لكن فشل الإرسال لواتساب: $sendErr", isError = true)
-                } else {
-                    ActionBanner("تم توليد رد Gemini وحفظ السياق بنجاح")
+                _banner.value = when {
+                    deliveryStatus == DeliveryStatus.FAILED ->
+                        ActionBanner("تم توليد الرد وحفظه، لكن فشل الإرسال لواتساب: $sendErr", isError = true)
+                    complaintLogged ->
+                        ActionBanner("تم تسجيل شكوى العميل تلقائياً في تبويب الشكاوى وتوليد رد Gemini")
+                    else ->
+                        ActionBanner("تم توليد رد Gemini وحفظ السياق بنجاح")
                 }
             } catch (e: TimeoutCancellationException) {
                 _banner.value = ActionBanner("انتهت مهلة Gemini أثناء توليد الرد", isError = true)
@@ -568,6 +617,151 @@ class FaizViewModel(
                 }
                 .onFailure { e ->
                     _banner.value = ActionBanner(e.localizedMessage ?: "تعذر حذف العميل", isError = true)
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun createManualComplaint(
+        phoneNumber: String,
+        customerName: String,
+        subject: String,
+        messageText: String,
+        category: ComplaintCategory,
+        priority: ComplaintPriority
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.createComplaint(
+                userId = currentUserId,
+                phoneNumber = phoneNumber,
+                customerName = customerName,
+                subject = subject,
+                messageText = messageText,
+                category = category,
+                priority = priority,
+                source = "MANUAL"
+            ).onSuccess {
+                _banner.value = ActionBanner("تم تسجيل الشكوى في قسم شكاوى العملاء")
+            }.onFailure { e ->
+                _banner.value = ActionBanner(e.localizedMessage ?: "تعذر تسجيل الشكوى", isError = true)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateComplaintDetails(
+        complaintId: String,
+        status: ComplaintStatus,
+        priority: ComplaintPriority,
+        resolutionNote: String
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateComplaint(
+                userId = currentUserId,
+                complaintId = complaintId,
+                status = status,
+                priority = priority,
+                resolutionNote = resolutionNote
+            ).onSuccess {
+                _banner.value = ActionBanner("تم تحديث حالة الشكوى: ${status.arabicLabel}")
+            }.onFailure { e ->
+                _banner.value = ActionBanner(e.localizedMessage ?: "تعذر تحديث الشكوى", isError = true)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun replyToComplaintViaWhatsApp(
+        complaint: CustomerComplaint,
+        replyText: String,
+        markResolved: Boolean,
+        dispatchViaWhatsAppApi: Boolean
+    ) {
+        if (replyText.isBlank()) {
+            _banner.value = ActionBanner("يرجى كتابة نص الرد على الشكوى", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val config = (whatsAppConfigState.value as? UiState.Success)?.data
+            var deliveryStatus = DeliveryStatus.SENT
+            var wamid = ""
+            var errorMsg = ""
+
+            if (dispatchViaWhatsAppApi) {
+                if (config == null || config.statusEnum() != ConnectionStatus.CONNECTED) {
+                    _banner.value = ActionBanner(
+                        "واتساب غير متصل فعلياً بعد. فعّل الربط في تبويب واتساب أو أوقف خيار الإرسال المباشر لحفظ الرد داخلياً.",
+                        isError = true
+                    )
+                    _isBusy.value = false
+                    return@launch
+                }
+                val sendRes = whatsAppClient.sendTextMessage(
+                    phoneNumberId = config.phoneNumberId,
+                    accessToken = config.accessToken,
+                    recipientPhone = complaint.phoneNumber,
+                    text = replyText
+                )
+                if (sendRes.success) {
+                    wamid = sendRes.messageId
+                } else {
+                    deliveryStatus = DeliveryStatus.FAILED
+                    errorMsg = sendRes.errorMessage
+                }
+            }
+
+            if (deliveryStatus != DeliveryStatus.FAILED) {
+                repository.recordMessageAndCustomer(
+                    userId = currentUserId,
+                    phoneNumber = complaint.phoneNumber,
+                    displayName = complaint.customerName,
+                    text = replyText,
+                    direction = MessageDirection.OUTGOING,
+                    senderType = SenderType.ADMIN,
+                    deliveryStatus = deliveryStatus,
+                    whatsappMessageId = wamid,
+                    needsHuman = !markResolved
+                )
+
+                val nextStatus = if (markResolved) ComplaintStatus.RESOLVED else ComplaintStatus.IN_PROGRESS
+                repository.updateComplaint(
+                    userId = currentUserId,
+                    complaintId = complaint.id,
+                    status = nextStatus,
+                    resolutionNote = replyText
+                )
+
+                repository.logActivity(
+                    userId = currentUserId,
+                    eventType = LogEventType.WHATSAPP_SEND,
+                    title = "الرد على شكوى العميل ${complaint.customerName}",
+                    details = if (wamid.isNotBlank()) "WhatsApp Message ID: $wamid" else "تم تسجيل الرد وتحديث حالة الشكوى",
+                    status = LogStatus.SUCCESS
+                )
+
+                _banner.value = ActionBanner(
+                    if (dispatchViaWhatsAppApi) "تم إرسال الرد عبر واتساب وتحديث الشكوى"
+                    else "تم حفظ الرد وتحديث حالة الشكوى"
+                )
+            } else {
+                _banner.value = ActionBanner("تعذر إرسال الرد عبر واتساب: $errorMsg", isError = true)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun deleteComplaint(complaintId: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deleteComplaint(currentUserId, complaintId)
+                .onSuccess {
+                    _banner.value = ActionBanner("تم حذف الشكوى")
+                }
+                .onFailure { e ->
+                    _banner.value = ActionBanner(e.localizedMessage ?: "تعذر حذف الشكوى", isError = true)
                 }
             _isBusy.value = false
         }
