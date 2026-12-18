@@ -67,26 +67,36 @@ jobs:
         shell: bash
         run: |
           java -version
-          ls -la
-          ls -la gradle/wrapper || true
           ls -la app/google-services.json || true
 
           GRADLE_FLAGS=(
             :app:assembleDebug
             --no-daemon
-            --stacktrace
+            --no-parallel
+            --max-workers=2
             -Dorg.gradle.configuration-cache=false
-            "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            "-Dorg.gradle.jvmargs=-Xmx3584m -XX:MaxMetaspaceSize=1280m -Dfile.encoding=UTF-8"
           )
 
+          set +e
           if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
             chmod +x ./gradlew
-            ./gradlew "${GRADLE_FLAGS[@]}"
+            ./gradlew "${GRADLE_FLAGS[@]}" 2>&1 | tee /tmp/gradle-build.log
+            STATUS=${PIPESTATUS[0]}
           else
             echo "Gradle wrapper files not found; downloading Gradle 9.3.1..."
             curl -fsSL "https://services.gradle.org/distributions/gradle-9.3.1-bin.zip" -o /tmp/gradle.zip
             unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
-            /tmp/gradle-dist/gradle-9.3.1/bin/gradle "${GRADLE_FLAGS[@]}"
+            /tmp/gradle-dist/gradle-9.3.1/bin/gradle "${GRADLE_FLAGS[@]}" 2>&1 | tee /tmp/gradle-build.log
+            STATUS=${PIPESTATUS[0]}
+          fi
+          set -e
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "================ FAILURE SUMMARY ================"
+            grep -E "(^FAILURE:|^\* What went wrong:|Execution failed|Caused by:|^[[:space:]]*e: |error:|Unresolved reference|OutOfMemoryError)" /tmp/gradle-build.log | head -n 60 || true
+            echo "================================================="
+            exit "$STATUS"
           fi
 
       - name: Rename APK to FAIZ-AI.apk
