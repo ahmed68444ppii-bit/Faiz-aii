@@ -456,7 +456,11 @@ class FaizRepository(
             val currentAiCount = existingSnap.getLong("autoReplyCount") ?: 0L
 
             val nextAiCount = if (senderType == SenderType.AI) currentAiCount + 1 else currentAiCount
+            val isManuallyPaused = existingSnap.exists() &&
+                existingSnap.getBoolean("aiPaused") == true &&
+                existingSnap.getString("status") == CustomerStatus.PAUSED.name
             val nextStatus = when {
+                isManuallyPaused -> CustomerStatus.PAUSED.name
                 needsHuman == true -> CustomerStatus.HANDOFF.name
                 existingSnap.exists() -> existingSnap.getString("status") ?: CustomerStatus.ACTIVE.name
                 else -> CustomerStatus.ACTIVE.name
@@ -468,7 +472,7 @@ class FaizRepository(
                         "phoneNumber" to phoneNumber.trim().take(32),
                         "displayName" to displayName.trim().ifBlank { phoneNumber.trim() }.take(120),
                         "status" to nextStatus,
-                        "aiPaused" to (needsHuman == true),
+                        "aiPaused" to false,
                         "needsHuman" to (needsHuman == true),
                         "adminNotes" to "",
                         "lastMessage" to text.trim().take(2000),
@@ -493,7 +497,6 @@ class FaizRepository(
                 )
                 if (needsHuman != null) {
                     updateMap["needsHuman"] = needsHuman
-                    if (needsHuman) updateMap["aiPaused"] = true
                 }
                 customerRef.update(updateMap).await()
             }

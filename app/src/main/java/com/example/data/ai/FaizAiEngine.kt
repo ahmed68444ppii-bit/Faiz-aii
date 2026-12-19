@@ -96,23 +96,27 @@ class FaizAiEngine {
 
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
+        primaryName: String,
+        primaryTimeoutMs: Long,
         fallback: GenerativeModel,
+        fallbackName: String,
+        fallbackTimeoutMs: Long,
         block: suspend (GenerativeModel, String) -> T
     ): T {
         try {
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, "gemini-4-hydrogen") }
+            return withTimeout(primaryTimeoutMs) { block(primary, primaryName) }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+            Log.w(TAG, "$primaryName timed out after ${primaryTimeoutMs}ms; falling back to $fallbackName", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransientAiFailure(e)) {
                 throw e
             }
-            Log.w(TAG, "Primary model hit transient error; falling back", e)
+            Log.w(TAG, "$primaryName hit transient error; falling back to $fallbackName", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback, "gemini-3.5-flash-lite") }
+        return withTimeout(fallbackTimeoutMs) { block(fallback, fallbackName) }
     }
 
     fun buildSystemInstruction(
@@ -178,9 +182,9 @@ class FaizAiEngine {
 3. إذا لم تتوفر المعلومة المطلوبة في بيانات العمل، وضح للعميل بلطف أنك تحتاج للتأكد من الإدارة أو تحويله لموظف مختص، ولا تخمن أبداً.
 4. افهم اللغة العربية الفصحى، واللهجات الخليجية واليمنية، وتجاوز الأخطاء الإملائية بذكاء.
 5. أسلوب الرد المطلوب: $styleDesc.
-6. طول الرد المطلوب: $lengthDesc.
-7. لا تكرر نفس العبارات الترحيبية في كل رسالة داخل المحادثة نفسها، ورد بشكل بشري طبيعي.
-8. إذا طلب العميل التحدث مع موظف/مدير أو احتاج تدخل بشري، أنهِ ردك بالوسم المخفي [HANDOFF_REQUIRED].
+6. طول الرد المطلوب: $lengthDesc — ورد بإيجاز وذكاء على قدر السؤال فقط دون إطالة أو رسائل متكررة مزعجة.
+7. لا تكرر نفس العبارات الترحيبية في كل رسالة داخل المحادثة نفسها، ورد بشكل بشري طبيعي. إذا أرسل العميل عدة أسطر قصيرة مجمّعة في رسالة واحدة، أجب عليها جميعاً في رد واحد متكامل ومختصر.
+8. إذا طلب العميل التحدث مع شخص معيّن (مثل صاحب العمل أو موظف أو مدير) فلا تتوقف عن خدمته ولا تقل له إنك أوقفت الرد؛ رحّب بطلبه بلطف واسأله كيف يمكنك مساعدته أو ما تفاصيل استفساره لتبليغ الإدارة، واستمر بالرد على أسئلته بشكل طبيعي. أنهِ ردك فقط بالوسم المخفي [HANDOFF_REQUIRED] كتنبيه داخلي لصاحب التطبيق.
 9. إذا عبّر العميل عن شكوى أو استياء أو مشكلة أو تأخير أو تلف في الطلب/الخدمة، أنهِ ردك أيضاً بالوسم المخفي [COMPLAINT_DETECTED] حتى يتم تسجيلها في قسم شكاوى العملاء فوراً.
 
 معلومات العمل المعتمدة:
@@ -195,6 +199,7 @@ $businessContext
         knowledgeItems: List<KnowledgeItem>,
         settings: AssistantSettings?,
         customerName: String,
+        useFastModelFirst: Boolean = false,
         onStreamingChunk: (String) -> Unit = {}
     ): AiReplyOutput {
         val activeSettings = settings ?: AssistantSettings()
@@ -217,34 +222,56 @@ $businessContext
             customerName = customerName
         )
 
-        val primary by lazy {
+        val hydrogenModel by lazy {
             createModel("gemini-4-hydrogen", ThinkingLevel.LOW, systemInstruction)
         }
-        val fallback by lazy {
+        val flashLiteModel by lazy {
             createModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, systemInstruction)
         }
 
-        val chatHistory: List<Content> = history.takeLast(14).map { msg ->
+        val chatHistory: List<Content> = history.takeLast(if (useFastModelFirst) 10 else 14).map { msg ->
             val role = if (msg.senderEnum() == SenderType.CUSTOMER) "user" else "model"
             content(role) { text(msg.text) }
         }
 
-        val (rawReply, usedModel) = runWithFallback(primary, fallback) { model, modelName ->
-            val chat = model.startChat(history = chatHistory)
-            val buffer = StringBuilder()
-            chat.sendMessageStream(incomingMessage).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                    onStreamingChunk(
-                        buffer.toString()
-                            .replace("[HANDOFF_REQUIRED]", "")
-                            .replace("[COMPLAINT_DETECTED]", "")
-                            .trim()
-                    )
-                }
+        val (rawReply, usedModel) = if (useFastModelFirst) {
+            runWithFallback(
+                primary = flashLiteModel,
+                primaryName = "gemini-3.5-flash-lite",
+                primaryTimeoutMs = 12_000L,
+                fallback = hydrogenModel,
+                fallbackName = "gemini-4-hydrogen",
+                fallbackTimeoutMs = 20_000L
+            ) { model, modelName ->
+                val chat = model.startChat(history = chatHistory)
+                val response = chat.sendMessage(incomingMessage)
+                response.text.orEmpty() to modelName
             }
-            buffer.toString() to modelName
+        } else {
+            runWithFallback(
+                primary = hydrogenModel,
+                primaryName = "gemini-4-hydrogen",
+                primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
+                fallback = flashLiteModel,
+                fallbackName = "gemini-3.5-flash-lite",
+                fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+            ) { model, modelName ->
+                val chat = model.startChat(history = chatHistory)
+                val buffer = StringBuilder()
+                chat.sendMessageStream(incomingMessage).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                        onStreamingChunk(
+                            buffer.toString()
+                                .replace("[HANDOFF_REQUIRED]", "")
+                                .replace("[COMPLAINT_DETECTED]", "")
+                                .trim()
+                        )
+                    }
+                }
+                buffer.toString() to modelName
+            }
         }
 
         val aiRequestedHandoff = rawReply.contains("[HANDOFF_REQUIRED]")
@@ -261,7 +288,7 @@ $businessContext
 
         return AiReplyOutput(
             replyText = cleanReply,
-            shouldHandoffToHuman = keywordTriggered || aiRequestedHandoff,
+            shouldHandoffToHuman = activeSettings.humanHandoffEnabled && (keywordTriggered || aiRequestedHandoff),
             modelUsed = usedModel,
             complaintDetected = complaintKeywordTriggered || aiDetectedComplaint,
             suggestedComplaintCategory = category

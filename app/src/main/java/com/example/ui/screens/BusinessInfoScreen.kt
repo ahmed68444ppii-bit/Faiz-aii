@@ -583,13 +583,13 @@ fun BusinessInfoScreen(
                                                     ),
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(48.dp)
+                                                        .padding(vertical = 2.dp)
                                                         .testTag("activate_copy_debug_token_button")
                                                 ) {
                                                     Icon(Icons.Default.ContentCopy, contentDescription = null)
                                                     Spacer(Modifier.width(6.dp))
                                                     Text(
-                                                        if (copiedFeedback) "تم النسخ والتفعيل ✓ — أغلق التطبيق وافتحه"
+                                                        if (copiedFeedback) "تم النسخ ✓ — أعد فتح التطبيق"
                                                         else "تفعيل ونسخ رمز الجهاز",
                                                         fontWeight = FontWeight.Bold
                                                     )

@@ -452,7 +452,7 @@ class FaizViewModel(
                     _isBusy.value = false
                     return@launch
                 }
-                if (existingCustomer?.aiPaused == true) {
+                if (existingCustomer?.aiPaused == true && existingCustomer.statusEnum() == CustomerStatus.PAUSED) {
                     _banner.value = ActionBanner(
                         if (complaintLogged) {
                             "تم تسجيل شكوى العميل في تبويب الشكاوى (الذكاء الاصطناعي متوقف لهذا العميل)."
@@ -582,7 +582,7 @@ class FaizViewModel(
                 customerId = customer.id,
                 aiPaused = true,
                 needsHuman = true,
-                status = CustomerStatus.HANDOFF
+                status = CustomerStatus.PAUSED
             ).onSuccess {
                 repository.logActivity(
                     userId = currentUserId,

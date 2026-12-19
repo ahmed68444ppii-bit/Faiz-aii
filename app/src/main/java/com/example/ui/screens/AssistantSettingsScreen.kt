@@ -242,8 +242,8 @@ fun AssistantSettingsScreen(
                         accent = AmberWarning
                     )
                     SettingSwitchRow(
-                        title = "تفعيل التحويل التلقائي لموظف بشري",
-                        subtitle = "إيقاف الذكاء الاصطناعي وتنبيه الإدارة عند طلب العميل أو وجود شكوى",
+                        title = "تنبيه الإدارة عند طلب موظف بشري",
+                        subtitle = "إرسال تنبيه داخل المحادثات عند طلب موظف أو شكوى دون إيقاف رد المساعد عن العميل",
                         checked = humanHandoffEnabled,
                         onCheckedChange = { humanHandoffEnabled = it }
                     )
