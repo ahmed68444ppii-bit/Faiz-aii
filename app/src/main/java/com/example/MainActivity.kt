@@ -88,7 +88,6 @@ import com.example.auth.configureAppCheck
 import com.example.auth.signOut
 import com.example.data.ai.FaizAiEngine
 import com.example.data.model.ComplaintStatus
-import com.example.data.model.ConnectionStatus
 import com.example.data.model.UiState
 import com.example.data.network.WhatsAppCloudClient
 import com.example.data.repository.FaizRepository
@@ -283,7 +282,7 @@ fun FaizMainShell(
     val waConfig = (whatsAppConfigState as? UiState.Success)?.data
     val directWaReady = directWhatsAppState.permissionGranted && directWhatsAppState.autoReplyEnabled
     val waConnected = directWaReady ||
-        waConfig?.statusEnum() == ConnectionStatus.CONNECTED ||
+        waConfig?.isAnyCloudConnected() == true ||
         workspace?.whatsappConnected == true
     val openComplaintsCount = (complaintsState as? UiState.Success)?.data
         ?.count { it.statusEnum() != ComplaintStatus.RESOLVED } ?: 0
@@ -544,9 +543,13 @@ fun FaizMainShell(
 
                             FaizRoute.WHATSAPP -> WhatsAppConnectScreen(
                                 whatsAppConfigState = whatsAppConfigState,
+                                defaultBackendUrl = BuildConfig.FAIZ_BACKEND_URL,
                                 backendHealthStatus = backendHealthStatus,
                                 isBusy = isBusy,
                                 onToggleAssistant = viewModel::toggleAssistant,
+                                onRequestPairingCode = viewModel::requestLinkedDevicePairingCode,
+                                onRefreshLinkedStatus = viewModel::refreshLinkedDeviceStatus,
+                                onDisconnectLinkedDevice = viewModel::disconnectLinkedDevice,
                                 onSaveConfig = viewModel::saveWhatsAppConfig,
                                 onTestAndVerifyConnection = viewModel::testAndSaveWhatsAppConnection,
                                 onCheckBackendHealth = viewModel::checkCloudRunBackend,

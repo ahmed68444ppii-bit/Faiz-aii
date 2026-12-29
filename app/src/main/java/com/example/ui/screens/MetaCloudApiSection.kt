@@ -101,7 +101,7 @@ internal fun MetaCloudApiSection(
         else -> ""
     }
 
-    fun buildDraftConfig(): WhatsAppConfig = WhatsAppConfig(
+    fun buildDraftConfig(): WhatsAppConfig = (configData ?: WhatsAppConfig()).copy(
         phoneNumberId = phoneNumberId,
         wabaId = wabaId,
         accessToken = accessToken,

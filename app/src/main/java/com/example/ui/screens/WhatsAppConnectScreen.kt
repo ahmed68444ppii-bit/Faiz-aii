@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.LinkedDeviceStatus
 import com.example.data.model.UiState
 import com.example.data.model.WhatsAppConfig
 import com.example.data.whatsapp.DirectWhatsAppPrefs
@@ -83,9 +84,13 @@ import java.util.Date
 @Composable
 fun WhatsAppConnectScreen(
     whatsAppConfigState: UiState<WhatsAppConfig?>,
+    defaultBackendUrl: String,
     backendHealthStatus: String?,
     isBusy: Boolean,
     onToggleAssistant: (Boolean) -> Unit,
+    onRequestPairingCode: (phoneNumber: String, backendUrl: String) -> Unit,
+    onRefreshLinkedStatus: (backendUrl: String) -> Unit,
+    onDisconnectLinkedDevice: (backendUrl: String) -> Unit,
     onSaveConfig: (WhatsAppConfig) -> Unit,
     onTestAndVerifyConnection: (WhatsAppConfig) -> Unit,
     onCheckBackendHealth: (String) -> Unit,
@@ -96,9 +101,11 @@ fun WhatsAppConnectScreen(
     val configData = (whatsAppConfigState as? UiState.Success)?.data
     var showAdvancedMeta by remember { mutableStateOf(false) }
 
-    val isReadyAndActive = directState.permissionGranted && directState.autoReplyEnabled
+    val linkedConnected = configData?.linkedStatusEnum() == LinkedDeviceStatus.CONNECTED
+    val isDirectActive = directState.permissionGranted && directState.autoReplyEnabled
+    val isAnyReady = linkedConnected || isDirectActive
     val statusBorderColor = when {
-        isReadyAndActive -> EmeraldWhatsApp.copy(alpha = 0.7f)
+        isAnyReady -> EmeraldWhatsApp.copy(alpha = 0.7f)
         directState.permissionGranted -> CyanGlow.copy(alpha = 0.45f)
         else -> AmberWarning.copy(alpha = 0.6f)
     }
@@ -126,7 +133,7 @@ fun WhatsAppConnectScreen(
                                 Brush.horizontalGradient(
                                     colors = listOf(
                                         NavyVoid.copy(alpha = 0.92f),
-                                        if (isReadyAndActive) EmeraldWhatsApp.copy(alpha = 0.14f)
+                                        if (isAnyReady) EmeraldWhatsApp.copy(alpha = 0.14f)
                                         else NavyCardElevated.copy(alpha = 0.9f)
                                     )
                                 )
@@ -150,7 +157,7 @@ fun WhatsAppConnectScreen(
                                             .clip(CircleShape)
                                             .background(
                                                 when {
-                                                    isReadyAndActive -> EmeraldWhatsApp.copy(alpha = 0.18f)
+                                                    isAnyReady -> EmeraldWhatsApp.copy(alpha = 0.18f)
                                                     directState.permissionGranted -> CyanGlow.copy(alpha = 0.16f)
                                                     else -> AmberWarning.copy(alpha = 0.16f)
                                                 }
@@ -158,11 +165,11 @@ fun WhatsAppConnectScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = if (isReadyAndActive) Icons.Default.CheckCircle
+                                            imageVector = if (isAnyReady) Icons.Default.CheckCircle
                                             else Icons.Default.NotificationsActive,
                                             contentDescription = null,
                                             tint = when {
-                                                isReadyAndActive -> EmeraldWhatsApp
+                                                isAnyReady -> EmeraldWhatsApp
                                                 directState.permissionGranted -> CyanGlow
                                                 else -> AmberWarning
                                             },
@@ -178,9 +185,10 @@ fun WhatsAppConnectScreen(
                                         )
                                         Text(
                                             text = when {
-                                                isReadyAndActive -> "شغّال على رقمك ويرد تلقائياً على رسائل واتساب"
-                                                directState.permissionGranted -> "تم السماح — شغّل زر الرد التلقائي بالأسفل"
-                                                else -> "بدون أرقام معقدة: اسمح بالوصول وشغّل فقط"
+                                                linkedConnected -> "مرتبط بالأجهزة المرتبطة (+${configData.linkedPhoneNumber}) • يظهر «يكتب الآن»"
+                                                isDirectActive -> "شغّال على رقمك ويرد تلقائياً عبر إشعارات الجوال"
+                                                directState.permissionGranted -> "تم السماح — شغّل زر الرد التلقائي أو اربط بكود 8 أحرف"
+                                                else -> "اربط برقم جوالك بكود 8 أحرف أو فعّل الربط المباشر بالأسفل"
                                             },
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = TextSecondary
@@ -189,11 +197,12 @@ fun WhatsAppConnectScreen(
                                 }
                                 StatusPill(
                                     label = when {
-                                        isReadyAndActive -> "شغّال"
+                                        linkedConnected -> "مرتبط 24/7"
+                                        isDirectActive -> "شغّال"
                                         directState.permissionGranted -> "متوقف"
-                                        else -> "بانتظار السماح"
+                                        else -> "بانتظار الربط"
                                     },
-                                    active = isReadyAndActive,
+                                    active = isAnyReady,
                                     activeColor = EmeraldWhatsApp,
                                     inactiveColor = if (directState.permissionGranted) CyanGlow else AmberWarning
                                 )
@@ -203,7 +212,21 @@ fun WhatsAppConnectScreen(
                 }
             }
 
-            // Step 1: One-tap Permission Grant
+            // Primary Recommended Method: Linked Devices via 8-Character Pairing Code (Live "Typing..." indicator)
+            item {
+                LinkedDevicePairingCard(
+                    configData = configData,
+                    defaultBackendUrl = defaultBackendUrl,
+                    backendHealthStatus = backendHealthStatus,
+                    isBusy = isBusy,
+                    onRequestPairingCode = onRequestPairingCode,
+                    onRefreshStatus = onRefreshLinkedStatus,
+                    onDisconnectLinkedDevice = onDisconnectLinkedDevice,
+                    onCheckBackendHealth = onCheckBackendHealth
+                )
+            }
+
+            // Alternative: Direct On-Device Notification Permission
             item {
                 FaizCard(
                     borderColor = if (directState.permissionGranted) EmeraldWhatsApp.copy(alpha = 0.55f)
@@ -352,7 +375,7 @@ fun WhatsAppConnectScreen(
             // Step 2: Big Power Toggle
             item {
                 FaizCard(
-                    borderColor = if (isReadyAndActive) EmeraldWhatsApp.copy(alpha = 0.55f) else NavyBorder
+                    borderColor = if (isDirectActive) EmeraldWhatsApp.copy(alpha = 0.55f) else NavyBorder
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -366,7 +389,7 @@ fun WhatsAppConnectScreen(
                         ) {
                             StepNumberBadge(
                                 number = "2",
-                                done = isReadyAndActive
+                                done = isDirectActive
                             )
                             Column {
                                 Text(

@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ChatMessage
-import com.example.data.model.ConnectionStatus
 import com.example.data.model.Customer
 import com.example.data.model.CustomerStatus
 import com.example.data.model.DeliveryStatus
@@ -105,7 +104,7 @@ fun InboxScreen(
 ) {
     val customers = (customersState as? UiState.Success)?.data.orEmpty()
     val waConfig = (whatsAppConfigState as? UiState.Success)?.data
-    val waConnected = waConfig?.statusEnum() == ConnectionStatus.CONNECTED
+    val waConnected = waConfig?.isAnyCloudConnected() == true
 
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<CustomerStatus?>(null) }

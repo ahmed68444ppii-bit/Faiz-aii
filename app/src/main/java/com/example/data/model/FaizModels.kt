@@ -36,6 +36,30 @@ enum class ConnectionStatus(val arabicLabel: String) {
     }
 }
 
+enum class WhatsAppConnectionMode(val arabicLabel: String) {
+    LINKED_DEVICE("الأجهزة المرتبطة (كود 8 أحرف)"),
+    DIRECT_NOTIFICATION("إشعارات الجوال المباشرة"),
+    META_CLOUD_API("Meta Cloud API الرسمي");
+
+    companion object {
+        fun fromRaw(raw: String?): WhatsAppConnectionMode =
+            entries.firstOrNull { it.name == raw } ?: DIRECT_NOTIFICATION
+    }
+}
+
+enum class LinkedDeviceStatus(val arabicLabel: String) {
+    DISCONNECTED("غير مرتبط"),
+    PAIRING_PENDING("بانتظار إدخال الكود"),
+    CONNECTING("جاري الاتصال..."),
+    CONNECTED("متصل (يكتب الآن مفعّل)"),
+    ERROR("تعذر الربط");
+
+    companion object {
+        fun fromRaw(raw: String?): LinkedDeviceStatus =
+            entries.firstOrNull { it.name == raw } ?: DISCONNECTED
+    }
+}
+
 enum class ReplyStyle(val arabicLabel: String) {
     PROFESSIONAL("احترافي متزن"),
     FRIENDLY("ودود وبسيط"),
@@ -237,10 +261,20 @@ data class WhatsAppConfig(
     val verifiedPhoneName: String = "",
     val verifiedDisplayNumber: String = "",
     val lastError: String = "",
+    val connectionMode: String = WhatsAppConnectionMode.DIRECT_NOTIFICATION.name,
+    val linkedPhoneNumber: String = "",
+    val linkedStatus: String = LinkedDeviceStatus.DISCONNECTED.name,
+    val linkedPairingCode: String = "",
+    val linkedDeviceName: String = "",
+    val linkedError: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun statusEnum(): ConnectionStatus = ConnectionStatus.fromRaw(connectionStatus)
+    fun modeEnum(): WhatsAppConnectionMode = WhatsAppConnectionMode.fromRaw(connectionMode)
+    fun linkedStatusEnum(): LinkedDeviceStatus = LinkedDeviceStatus.fromRaw(linkedStatus)
+    fun isAnyCloudConnected(): Boolean =
+        statusEnum() == ConnectionStatus.CONNECTED || linkedStatusEnum() == LinkedDeviceStatus.CONNECTED
 }
 
 @Keep

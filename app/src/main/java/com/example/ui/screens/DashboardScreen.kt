@@ -62,6 +62,7 @@ import com.example.data.model.ActivityLog
 import com.example.data.model.ConnectionStatus
 import com.example.data.model.Customer
 import com.example.data.model.CustomerStatus
+import com.example.data.model.LinkedDeviceStatus
 import com.example.data.model.LogStatus
 import com.example.data.model.UiState
 import com.example.data.model.WhatsAppConfig
@@ -108,9 +109,10 @@ fun DashboardScreen(
     val customers = (customersState as? UiState.Success)?.data.orEmpty()
     val logs = (logsState as? UiState.Success)?.data.orEmpty()
 
+    val linkedDeviceConnected = waConfig?.linkedStatusEnum() == LinkedDeviceStatus.CONNECTED
     val assistantActive = workspace?.assistantActive == true || directWhatsAppConnected
     val waConnected = directWhatsAppConnected ||
-        waConfig?.statusEnum() == ConnectionStatus.CONNECTED ||
+        waConfig?.isAnyCloudConnected() == true ||
         workspace?.whatsappConnected == true
 
     var selectedPeriod by remember { mutableStateOf(StatsPeriod.DAILY) }
@@ -208,6 +210,7 @@ fun DashboardScreen(
                             ) {
                                 StatusPill(
                                     label = when {
+                                        linkedDeviceConnected -> "واتساب مرتبط (+${waConfig.linkedPhoneNumber}) • يكتب الآن"
                                         directWhatsAppConnected -> "واتسابك متصل (رد تلقائي مباشر)"
                                         waConnected -> "واتساب متصل (${waConfig?.verifiedDisplayNumber?.ifBlank { "Cloud API" } ?: "متصل"})"
                                         else -> "اضغط هنا لربط الواتساب"

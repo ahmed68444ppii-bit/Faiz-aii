@@ -29,11 +29,25 @@ data class BackendHealthResult(
     val errorMessage: String = ""
 )
 
+data class LinkedPairingResult(
+    val success: Boolean,
+    val status: String = "",
+    val pairingCode: String = "",
+    val phoneNumber: String = "",
+    val deviceName: String = "",
+    val lastError: String = "",
+    val errorMessage: String = ""
+)
+
 class WhatsAppCloudClient {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private val pairingClient = client.newBuilder()
+        .readTimeout(50, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -151,14 +165,215 @@ class WhatsAppCloudClient {
         }
     }
 
+    suspend fun requestLinkedDevicePairing(
+        backendUrl: String,
+        idToken: String,
+        phoneNumber: String
+    ): LinkedPairingResult = withContext(Dispatchers.IO) {
+        val base = normalizeBackendBaseUrl(backendUrl)
+            ?: return@withContext LinkedPairingResult(
+                success = false,
+                errorMessage = "يرجى إدخال رابط خادم FAIZ AI الصحيح (يبدأ بـ https://) أولاً."
+            )
+        if (idToken.isBlank()) {
+            return@withContext LinkedPairingResult(
+                success = false,
+                errorMessage = "يرجى تسجيل الدخول بحساب Google أولاً."
+            )
+        }
+        try {
+            val payload = JSONObject().apply {
+                put("phoneNumber", phoneNumber.trim())
+            }
+            val request = Request.Builder()
+                .url("$base/api/linked-device/pair")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .addHeader("Authorization", "Bearer $idToken")
+                .addHeader("Content-Type", "application/json")
+                .build()
+
+            pairingClient.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    val json = JSONObject(bodyStr)
+                    LinkedPairingResult(
+                        success = true,
+                        status = json.optString("status", "PAIRING_PENDING"),
+                        pairingCode = json.optString("pairingCode", ""),
+                        phoneNumber = json.optString("phoneNumber", phoneNumber),
+                        deviceName = json.optString("deviceName", "")
+                    )
+                } else {
+                    LinkedPairingResult(
+                        success = false,
+                        errorMessage = parseBackendError(bodyStr, response.code)
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            LinkedPairingResult(
+                success = false,
+                errorMessage = "تعذر الاتصال بخادم ربط واتساب: ${e.localizedMessage ?: "خطأ في الشبكة"}"
+            )
+        }
+    }
+
+    suspend fun getLinkedDeviceStatus(
+        backendUrl: String,
+        idToken: String
+    ): LinkedPairingResult = withContext(Dispatchers.IO) {
+        val base = normalizeBackendBaseUrl(backendUrl)
+            ?: return@withContext LinkedPairingResult(
+                success = false,
+                errorMessage = "رابط خادم FAIZ AI غير مضبوط."
+            )
+        if (idToken.isBlank()) {
+            return@withContext LinkedPairingResult(
+                success = false,
+                errorMessage = "يرجى تسجيل الدخول بحساب Google أولاً."
+            )
+        }
+        try {
+            val request = Request.Builder()
+                .url("$base/api/linked-device/status")
+                .get()
+                .addHeader("Authorization", "Bearer $idToken")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    val json = JSONObject(bodyStr)
+                    LinkedPairingResult(
+                        success = true,
+                        status = json.optString("status", "DISCONNECTED"),
+                        pairingCode = json.optString("pairingCode", ""),
+                        phoneNumber = json.optString("phoneNumber", ""),
+                        deviceName = json.optString("deviceName", ""),
+                        lastError = json.optString("lastError", "")
+                    )
+                } else {
+                    LinkedPairingResult(
+                        success = false,
+                        errorMessage = parseBackendError(bodyStr, response.code)
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            LinkedPairingResult(
+                success = false,
+                errorMessage = "تعذر فحص حالة الربط: ${e.localizedMessage ?: "خطأ في الشبكة"}"
+            )
+        }
+    }
+
+    suspend fun disconnectLinkedDevice(
+        backendUrl: String,
+        idToken: String
+    ): LinkedPairingResult = withContext(Dispatchers.IO) {
+        val base = normalizeBackendBaseUrl(backendUrl)
+            ?: return@withContext LinkedPairingResult(
+                success = false,
+                errorMessage = "رابط خادم FAIZ AI غير مضبوط."
+            )
+        if (idToken.isBlank()) {
+            return@withContext LinkedPairingResult(
+                success = false,
+                errorMessage = "يرجى تسجيل الدخول بحساب Google أولاً."
+            )
+        }
+        try {
+            val request = Request.Builder()
+                .url("$base/api/linked-device/disconnect")
+                .post("{}".toRequestBody(jsonMediaType))
+                .addHeader("Authorization", "Bearer $idToken")
+                .addHeader("Content-Type", "application/json")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    LinkedPairingResult(success = true, status = "DISCONNECTED")
+                } else {
+                    LinkedPairingResult(
+                        success = false,
+                        errorMessage = parseBackendError(bodyStr, response.code)
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            LinkedPairingResult(
+                success = false,
+                errorMessage = "تعذر إلغاء ربط الجهاز: ${e.localizedMessage ?: "خطأ في الشبكة"}"
+            )
+        }
+    }
+
+    suspend fun sendLinkedDeviceText(
+        backendUrl: String,
+        idToken: String,
+        recipientPhone: String,
+        text: String
+    ): WhatsAppSendResult = withContext(Dispatchers.IO) {
+        val base = normalizeBackendBaseUrl(backendUrl)
+            ?: return@withContext WhatsAppSendResult(
+                success = false,
+                errorMessage = "رابط خادم FAIZ AI غير مضبوط."
+            )
+        if (idToken.isBlank()) {
+            return@withContext WhatsAppSendResult(
+                success = false,
+                errorMessage = "يرجى تسجيل الدخول بحساب Google أولاً."
+            )
+        }
+        val cleanRecipient = recipientPhone.replace(Regex("[^0-9]"), "")
+        if (cleanRecipient.length < 7) {
+            return@withContext WhatsAppSendResult(
+                success = false,
+                errorMessage = "رقم المستلم غير صالح لإرسال رسالة واتساب."
+            )
+        }
+        try {
+            val payload = JSONObject().apply {
+                put("to", cleanRecipient)
+                put("text", text)
+            }
+            val request = Request.Builder()
+                .url("$base/api/linked-device/send")
+                .post(payload.toString().toRequestBody(jsonMediaType))
+                .addHeader("Authorization", "Bearer $idToken")
+                .addHeader("Content-Type", "application/json")
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    val json = JSONObject(bodyStr)
+                    WhatsAppSendResult(
+                        success = true,
+                        messageId = json.optString("messageId", "linked_sent")
+                    )
+                } else {
+                    WhatsAppSendResult(
+                        success = false,
+                        errorMessage = parseBackendError(bodyStr, response.code)
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            WhatsAppSendResult(
+                success = false,
+                errorMessage = "فشل الإرسال عبر الجهاز المرتبط: ${e.localizedMessage ?: "خطأ في الشبكة"}"
+            )
+        }
+    }
+
     suspend fun checkCloudRunHealth(backendUrl: String): BackendHealthResult = withContext(Dispatchers.IO) {
-        val base = backendUrl.trim().trimEnd('/')
-        if (base.isBlank() || (!base.startsWith("https://") && !base.startsWith("http://"))) {
-            return@withContext BackendHealthResult(
+        val base = normalizeBackendBaseUrl(backendUrl)
+            ?: return@withContext BackendHealthResult(
                 healthy = false,
                 errorMessage = "يرجى إدخال رابط خادم Cloud Run صحيح يبدأ بـ https://"
             )
-        }
         try {
             val request = Request.Builder()
                 .url("$base/health")
@@ -180,6 +395,23 @@ class WhatsAppCloudClient {
                 healthy = false,
                 errorMessage = "تعذر الوصول إلى خادم Cloud Run: ${e.localizedMessage ?: "خطأ اتصال"}"
             )
+        }
+    }
+
+    private fun normalizeBackendBaseUrl(backendUrl: String): String? {
+        val base = backendUrl.trim().trimEnd('/')
+        if (base.isBlank() || (!base.startsWith("https://") && !base.startsWith("http://"))) {
+            return null
+        }
+        return base
+    }
+
+    private fun parseBackendError(bodyStr: String, statusCode: Int): String {
+        return try {
+            val msg = JSONObject(bodyStr).optString("error", "").trim()
+            if (msg.isNotBlank()) msg else "خطأ من الخادم ($statusCode)"
+        } catch (_: Exception) {
+            "خطأ HTTP $statusCode من خادم FAIZ AI"
         }
     }
 

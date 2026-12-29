@@ -77,6 +77,12 @@
         "verifiedPhoneName": { "type": "string" },
         "verifiedDisplayNumber": { "type": "string" },
         "lastError": { "type": "string" },
+        "connectionMode": { "type": "string", "enum": ["DIRECT_NOTIFICATION", "LINKED_DEVICE", "META_CLOUD_API"] },
+        "linkedPhoneNumber": { "type": "string" },
+        "linkedStatus": { "type": "string", "enum": ["DISCONNECTED", "PAIRING_PENDING", "CONNECTING", "CONNECTED", "ERROR"] },
+        "linkedPairingCode": { "type": "string" },
+        "linkedDeviceName": { "type": "string" },
+        "linkedError": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

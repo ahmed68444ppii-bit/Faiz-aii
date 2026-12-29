@@ -23,6 +23,7 @@ import com.example.data.model.ComplaintPriority
 import com.example.data.model.CustomerStatus
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.KnowledgeItem
+import com.example.data.model.LinkedDeviceStatus
 import com.example.data.model.LogEventType
 import com.example.data.model.LogStatus
 import com.example.data.model.MessageDirection
@@ -96,6 +97,7 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
     @Volatile private var cachedBusinessProfile: BusinessProfile? = null
     @Volatile private var cachedKnowledgeItems: List<KnowledgeItem> = emptyList()
     @Volatile private var cachedSettings: AssistantSettings = AssistantSettings()
+    @Volatile private var cachedLinkedDeviceConnected: Boolean = false
     // Only customers MANUALLY paused by the owner (status == PAUSED && aiPaused == true)
     private val manuallyPausedCustomerIds = ConcurrentHashMap.newKeySet<String>()
     private val activeListeners = mutableListOf<ListenerRegistration>()
@@ -143,6 +145,7 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
         activeListeners.forEach { reg -> runCatching { reg.remove() } }
         activeListeners.clear()
         cachedUserId = null
+        cachedLinkedDeviceConnected = false
     }
 
     @Synchronized
@@ -216,6 +219,16 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
                         manuallyPausedCustomerIds.add(doc.id)
                     }
                 }
+            }
+
+        activeListeners += userRef.collection("whatsappConfig").document("main")
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    Log.w(TAG, "WhatsAppConfig cache listener error", err)
+                    return@addSnapshotListener
+                }
+                cachedLinkedDeviceConnected =
+                    snap?.getString("linkedStatus") == LinkedDeviceStatus.CONNECTED.name
             }
     }
 
@@ -404,6 +417,8 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
             val userId = currentUser.uid
             val settings = cachedSettings
             if (!settings.autoReplyEnabled) return
+            // Linked Devices Cloud mode handles incoming replies with live "يكتب الآن" indicator
+            if (cachedLinkedDeviceConnected) return
 
             val normalizedPhone = normalizeSenderKey(senderName)
             val customerIdClean = normalizedPhone.replace(Regex("[^a-zA-Z0-9_\\-]"), "")

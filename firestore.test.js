@@ -175,11 +175,27 @@ test("Cross-user isolation prevents Bob from reading or modifying Alice's custom
   });
 
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("whatsappConfig").doc("main").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("customers").get());
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("customers").doc("966501112233").update({
       adminNotes: "hacked",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Server-only Baileys Signal keys & session index must remain inaccessible to clients
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).collection("linkedDeviceAuth").doc("creds").get());
+  await assertFails(aliceDb.collection("linkedSessionsIndex").doc(ALICE_UID).get());
+
+  // Owner can save Linked Devices metadata cleanly inside whatsappConfig/main
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("whatsappConfig").doc("main").update({
+      connectionMode: "LINKED_DEVICE",
+      linkedPhoneNumber: "967771234567",
+      linkedStatus: "PAIRING_PENDING",
+      linkedPairingCode: "ABCD-1234",
       updatedAt: new Date(Date.now() - 1000),
     })
   );

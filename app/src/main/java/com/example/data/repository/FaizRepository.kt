@@ -307,6 +307,7 @@ class FaizRepository(
             val ref = userDoc(userId).collection("whatsappConfig").document("main")
             val exists = ref.get().await().exists()
             val status = config.statusEnum()
+            val linkedStatus = config.linkedStatusEnum()
             val fields = mutableMapOf<String, Any>(
                 "phoneNumberId" to config.phoneNumberId.trim().take(80),
                 "wabaId" to config.wabaId.trim().take(80),
@@ -319,6 +320,12 @@ class FaizRepository(
                 "verifiedPhoneName" to config.verifiedPhoneName.trim().take(160),
                 "verifiedDisplayNumber" to config.verifiedDisplayNumber.trim().take(40),
                 "lastError" to config.lastError.trim().take(1000),
+                "connectionMode" to config.modeEnum().name,
+                "linkedPhoneNumber" to config.linkedPhoneNumber.trim().take(32),
+                "linkedStatus" to linkedStatus.name,
+                "linkedPairingCode" to config.linkedPairingCode.trim().take(24),
+                "linkedDeviceName" to config.linkedDeviceName.trim().take(160),
+                "linkedError" to config.linkedError.trim().take(1000),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (exists) {
@@ -328,11 +335,16 @@ class FaizRepository(
                 ref.set(fields).await()
             }
 
+            val anyCloudConnected = status == ConnectionStatus.CONNECTED ||
+                linkedStatus == com.example.data.model.LinkedDeviceStatus.CONNECTED
+            val displayPhone = config.verifiedDisplayNumber.ifBlank { config.linkedPhoneNumber }.trim().take(40)
+            val verifiedName = config.verifiedPhoneName.ifBlank { config.linkedDeviceName }.trim().take(120)
+
             userDoc(userId).update(
                 mapOf(
-                    "whatsappConnected" to (status == ConnectionStatus.CONNECTED),
-                    "whatsappDisplayPhone" to config.verifiedDisplayNumber.trim().take(40),
-                    "whatsappVerifiedName" to config.verifiedPhoneName.trim().take(120),
+                    "whatsappConnected" to anyCloudConnected,
+                    "whatsappDisplayPhone" to displayPhone,
+                    "whatsappVerifiedName" to verifiedName,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

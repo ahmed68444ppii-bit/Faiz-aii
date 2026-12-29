@@ -98,7 +98,13 @@ service cloud.firestore {
              isOptionalString(data, 'backendUrl', 500) &&
              isOptionalString(data, 'verifiedPhoneName', 160) &&
              isOptionalString(data, 'verifiedDisplayNumber', 40) &&
-             isOptionalString(data, 'lastError', 1000);
+             isOptionalString(data, 'lastError', 1000) &&
+             (!('connectionMode' in data) || data.connectionMode in ['DIRECT_NOTIFICATION', 'LINKED_DEVICE', 'META_CLOUD_API']) &&
+             isOptionalString(data, 'linkedPhoneNumber', 32) &&
+             (!('linkedStatus' in data) || data.linkedStatus in ['DISCONNECTED', 'PAIRING_PENDING', 'CONNECTING', 'CONNECTED', 'ERROR']) &&
+             isOptionalString(data, 'linkedPairingCode', 24) &&
+             isOptionalString(data, 'linkedDeviceName', 160) &&
+             isOptionalString(data, 'linkedError', 1000);
     }
 
     // 5. AssistantSettings validation
@@ -264,7 +270,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          docId == 'main' &&
                          incoming().keys().hasAll(['phoneNumberId', 'wabaId', 'connectionStatus', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['phoneNumberId', 'wabaId', 'accessToken', 'appSecret', 'webhookVerifyToken', 'webhookUrl', 'backendUrl', 'connectionStatus', 'verifiedPhoneName', 'verifiedDisplayNumber', 'lastError', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['phoneNumberId', 'wabaId', 'accessToken', 'appSecret', 'webhookVerifyToken', 'webhookUrl', 'backendUrl', 'connectionStatus', 'verifiedPhoneName', 'verifiedDisplayNumber', 'lastError', 'connectionMode', 'linkedPhoneNumber', 'linkedStatus', 'linkedPairingCode', 'linkedDeviceName', 'linkedError', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidWhatsAppConfig(incoming());
@@ -274,7 +280,7 @@ service cloud.firestore {
                          isValidWhatsAppConfig(incoming()) &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['phoneNumberId', 'wabaId', 'accessToken', 'appSecret', 'webhookVerifyToken', 'webhookUrl', 'backendUrl', 'connectionStatus', 'verifiedPhoneName', 'verifiedDisplayNumber', 'lastError', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['phoneNumberId', 'wabaId', 'accessToken', 'appSecret', 'webhookVerifyToken', 'webhookUrl', 'backendUrl', 'connectionStatus', 'verifiedPhoneName', 'verifiedDisplayNumber', 'lastError', 'connectionMode', 'linkedPhoneNumber', 'linkedStatus', 'linkedPairingCode', 'linkedDeviceName', 'linkedError', 'updatedAt']);
 
         allow delete: if isOwner(userId) && docId == 'main';
       }

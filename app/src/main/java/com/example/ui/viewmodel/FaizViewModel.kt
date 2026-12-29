@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.ai.FaizAiEngine
 import com.example.data.model.ActivityLog
 import com.example.data.model.AssistantSettings
@@ -17,15 +18,20 @@ import com.example.data.model.CustomerComplaint
 import com.example.data.model.CustomerStatus
 import com.example.data.model.DeliveryStatus
 import com.example.data.model.KnowledgeItem
+import com.example.data.model.LinkedDeviceStatus
 import com.example.data.model.LogEventType
 import com.example.data.model.LogStatus
 import com.example.data.model.MessageDirection
 import com.example.data.model.SenderType
 import com.example.data.model.UiState
 import com.example.data.model.WhatsAppConfig
+import com.example.data.model.WhatsAppConnectionMode
 import com.example.data.model.WorkspaceProfile
 import com.example.data.network.WhatsAppCloudClient
+import com.example.data.network.WhatsAppSendResult
 import com.example.data.repository.FaizRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -38,6 +44,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 private const val TAG = "FaizViewModel"
 private const val STOP_TIMEOUT_MS = 5000L
@@ -295,7 +302,8 @@ class FaizViewModel(
     fun checkCloudRunBackend(backendUrl: String) {
         viewModelScope.launch {
             _isBusy.value = true
-            val res = whatsAppClient.checkCloudRunHealth(backendUrl)
+            val resolved = resolveBackendUrl(backendUrl)
+            val res = whatsAppClient.checkCloudRunHealth(resolved)
             _backendHealthStatus.value = if (res.healthy) {
                 "متصل: ${res.statusText}"
             } else {
@@ -308,6 +316,193 @@ class FaizViewModel(
             }
             _isBusy.value = false
         }
+    }
+
+    fun resolveBackendUrl(customUrl: String = ""): String {
+        val currentConfigUrl = (whatsAppConfigState.value as? UiState.Success)?.data?.backendUrl.orEmpty()
+        return customUrl.trim()
+            .ifBlank { currentConfigUrl.trim() }
+            .ifBlank { BuildConfig.FAIZ_BACKEND_URL.trim() }
+    }
+
+    private suspend fun getFirebaseIdToken(): String? = runCatching {
+        Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+    }.getOrNull()
+
+    fun requestLinkedDevicePairingCode(phoneNumber: String, customBackendUrl: String) {
+        val cleanDigits = phoneNumber.replace(Regex("[^0-9]"), "")
+        if (cleanDigits.length !in 8..15) {
+            _banner.value = ActionBanner(
+                "يرجى إدخال رقم الجوال بالصيغة الدولية مع رمز الدولة (مثال: 967771234567 أو 966501234567).",
+                isError = true
+            )
+            return
+        }
+        val backendUrl = resolveBackendUrl(customBackendUrl)
+        if (backendUrl.isBlank()) {
+            _banner.value = ActionBanner(
+                "يرجى إدخال رابط خادم FAIZ AI السحابي أولاً لتوليد كود الربط المكون من 8 أحرف.",
+                isError = true
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _isBusy.value = true
+            val idToken = getFirebaseIdToken()
+            if (idToken.isNullOrBlank()) {
+                _banner.value = ActionBanner("يرجى تسجيل الدخول بحساب Google أولاً.", isError = true)
+                _isBusy.value = false
+                return@launch
+            }
+
+            val existing = (whatsAppConfigState.value as? UiState.Success)?.data ?: WhatsAppConfig()
+            val result = whatsAppClient.requestLinkedDevicePairing(
+                backendUrl = backendUrl,
+                idToken = idToken,
+                phoneNumber = cleanDigits
+            )
+
+            val updated = if (result.success) {
+                existing.copy(
+                    backendUrl = backendUrl,
+                    connectionMode = WhatsAppConnectionMode.LINKED_DEVICE.name,
+                    linkedPhoneNumber = result.phoneNumber.ifBlank { cleanDigits },
+                    linkedStatus = result.status.ifBlank { LinkedDeviceStatus.PAIRING_PENDING.name },
+                    linkedPairingCode = result.pairingCode,
+                    linkedDeviceName = result.deviceName,
+                    linkedError = ""
+                )
+            } else {
+                existing.copy(
+                    backendUrl = backendUrl,
+                    connectionMode = WhatsAppConnectionMode.LINKED_DEVICE.name,
+                    linkedPhoneNumber = cleanDigits,
+                    linkedStatus = LinkedDeviceStatus.ERROR.name,
+                    linkedError = result.errorMessage
+                )
+            }
+
+            repository.saveWhatsAppConfig(currentUserId, updated)
+            repository.logActivity(
+                userId = currentUserId,
+                eventType = LogEventType.WHATSAPP_CONNECT,
+                title = if (result.success) "إنشاء كود ربط واتساب (8 أحرف)" else "تعذر إنشاء كود ربط واتساب",
+                details = if (result.success) "للرقم: +$cleanDigits" else result.errorMessage,
+                status = if (result.success) LogStatus.SUCCESS else LogStatus.ERROR
+            )
+            _banner.value = if (result.success) {
+                if (result.pairingCode.isNotBlank()) {
+                    ActionBanner("تم إنشاء الكود ${result.pairingCode} — أدخله الآن في واتساب ← الأجهزة المرتبطة")
+                } else {
+                    ActionBanner("حسابك مرتبط بالفعل بالرقم +${result.phoneNumber}")
+                }
+            } else {
+                ActionBanner(result.errorMessage, isError = true)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun refreshLinkedDeviceStatus(customBackendUrl: String) {
+        val backendUrl = resolveBackendUrl(customBackendUrl)
+        if (backendUrl.isBlank()) {
+            _banner.value = ActionBanner("أدخل رابط خادم FAIZ AI أولاً للتحقق من حالة الربط.", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val idToken = getFirebaseIdToken()
+            if (idToken.isNullOrBlank()) {
+                _banner.value = ActionBanner("يرجى تسجيل الدخول بحساب Google أولاً.", isError = true)
+                _isBusy.value = false
+                return@launch
+            }
+            val result = whatsAppClient.getLinkedDeviceStatus(backendUrl, idToken)
+            val existing = (whatsAppConfigState.value as? UiState.Success)?.data ?: WhatsAppConfig()
+            if (result.success) {
+                val updated = existing.copy(
+                    backendUrl = backendUrl,
+                    linkedStatus = result.status.ifBlank { LinkedDeviceStatus.DISCONNECTED.name },
+                    linkedPairingCode = result.pairingCode,
+                    linkedPhoneNumber = result.phoneNumber.ifBlank { existing.linkedPhoneNumber },
+                    linkedDeviceName = result.deviceName.ifBlank { existing.linkedDeviceName },
+                    linkedError = result.lastError
+                )
+                repository.saveWhatsAppConfig(currentUserId, updated)
+                val statusEnum = LinkedDeviceStatus.fromRaw(updated.linkedStatus)
+                _banner.value = ActionBanner(
+                    when (statusEnum) {
+                        LinkedDeviceStatus.CONNECTED -> "تم ربط جهازك بنجاح! يظهر الآن «يكتب الآن» عند رد المساعد."
+                        LinkedDeviceStatus.PAIRING_PENDING -> "بانتظار إدخال الكود في واتساب ← الأجهزة المرتبطة."
+                        LinkedDeviceStatus.CONNECTING -> "جاري إتمام الاتصال بواتساب..."
+                        else -> "الحالة الحالية: ${statusEnum.arabicLabel}"
+                    }
+                )
+            } else {
+                _banner.value = ActionBanner(result.errorMessage, isError = true)
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun disconnectLinkedDevice(customBackendUrl: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val backendUrl = resolveBackendUrl(customBackendUrl)
+            val idToken = getFirebaseIdToken()
+            if (backendUrl.isNotBlank() && !idToken.isNullOrBlank()) {
+                whatsAppClient.disconnectLinkedDevice(backendUrl, idToken)
+            }
+            val existing = (whatsAppConfigState.value as? UiState.Success)?.data ?: WhatsAppConfig()
+            repository.saveWhatsAppConfig(
+                currentUserId,
+                existing.copy(
+                    linkedStatus = LinkedDeviceStatus.DISCONNECTED.name,
+                    linkedPairingCode = "",
+                    linkedDeviceName = "",
+                    linkedError = ""
+                )
+            )
+            repository.logActivity(
+                userId = currentUserId,
+                eventType = LogEventType.WHATSAPP_CONNECT,
+                title = "تم إلغاء ربط الجهاز المرتبط",
+                details = existing.linkedPhoneNumber,
+                status = LogStatus.WARNING
+            )
+            _banner.value = ActionBanner("تم إلغاء ربط واتساب من هذا الحساب بنجاح")
+            _isBusy.value = false
+        }
+    }
+
+    private suspend fun dispatchCloudWhatsAppMessage(
+        config: WhatsAppConfig?,
+        recipientPhone: String,
+        text: String
+    ): WhatsAppSendResult {
+        if (config?.statusEnum() == ConnectionStatus.CONNECTED) {
+            return whatsAppClient.sendTextMessage(
+                phoneNumberId = config.phoneNumberId,
+                accessToken = config.accessToken,
+                recipientPhone = recipientPhone,
+                text = text
+            )
+        }
+        if (config?.linkedStatusEnum() == LinkedDeviceStatus.CONNECTED) {
+            val idToken = getFirebaseIdToken().orEmpty()
+            val backendUrl = resolveBackendUrl(config.backendUrl)
+            return whatsAppClient.sendLinkedDeviceText(
+                backendUrl = backendUrl,
+                idToken = idToken,
+                recipientPhone = recipientPhone,
+                text = text
+            )
+        }
+        return WhatsAppSendResult(
+            success = false,
+            errorMessage = "واتساب السحابي غير متصل بعد. اربط جهازك في تبويب «ربط واتساب» أولاً."
+        )
     }
 
     fun saveAssistantSettings(settings: AssistantSettings) {
@@ -339,17 +534,16 @@ class FaizViewModel(
             var errorMsg = ""
 
             if (dispatchViaWhatsAppApi) {
-                if (config == null || config.statusEnum() != ConnectionStatus.CONNECTED) {
+                if (config == null || !config.isAnyCloudConnected()) {
                     _banner.value = ActionBanner(
-                        "واتساب غير متصل فعلياً بعد. تحقق من الاتصال في تبويب ربط واتساب أولاً.",
+                        "واتساب السحابي غير متصل فعلياً بعد. اربط رقمك بكود 8 أحرف أو فعّل Cloud API في تبويب ربط واتساب.",
                         isError = true
                     )
                     _isBusy.value = false
                     return@launch
                 }
-                val sendRes = whatsAppClient.sendTextMessage(
-                    phoneNumberId = config.phoneNumberId,
-                    accessToken = config.accessToken,
+                val sendRes = dispatchCloudWhatsAppMessage(
+                    config = config,
                     recipientPhone = phoneNumber,
                     text = messageText
                 )
@@ -500,10 +694,9 @@ class FaizViewModel(
                 var sendErr = ""
                 val config = (whatsAppConfigState.value as? UiState.Success)?.data
 
-                if (sendReplyViaWhatsApp && config?.statusEnum() == ConnectionStatus.CONNECTED) {
-                    val waRes = whatsAppClient.sendTextMessage(
-                        phoneNumberId = config.phoneNumberId,
-                        accessToken = config.accessToken,
+                if (sendReplyViaWhatsApp && config?.isAnyCloudConnected() == true) {
+                    val waRes = dispatchCloudWhatsAppMessage(
+                        config = config,
                         recipientPhone = phoneNumber,
                         text = aiOutput.replyText
                     )
@@ -691,17 +884,16 @@ class FaizViewModel(
             var errorMsg = ""
 
             if (dispatchViaWhatsAppApi) {
-                if (config == null || config.statusEnum() != ConnectionStatus.CONNECTED) {
+                if (config == null || !config.isAnyCloudConnected()) {
                     _banner.value = ActionBanner(
-                        "واتساب غير متصل فعلياً بعد. فعّل الربط في تبويب واتساب أو أوقف خيار الإرسال المباشر لحفظ الرد داخلياً.",
+                        "واتساب السحابي غير متصل فعلياً بعد. فعّل الربط في تبويب واتساب أو أوقف خيار الإرسال المباشر لحفظ الرد داخلياً.",
                         isError = true
                     )
                     _isBusy.value = false
                     return@launch
                 }
-                val sendRes = whatsAppClient.sendTextMessage(
-                    phoneNumberId = config.phoneNumberId,
-                    accessToken = config.accessToken,
+                val sendRes = dispatchCloudWhatsAppMessage(
+                    config = config,
                     recipientPhone = complaint.phoneNumber,
                     text = replyText
                 )

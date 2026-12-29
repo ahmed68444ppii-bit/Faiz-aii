@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ComplaintCategory
 import com.example.data.model.ComplaintPriority
 import com.example.data.model.ComplaintStatus
-import com.example.data.model.ConnectionStatus
 import com.example.data.model.CustomerComplaint
 import com.example.data.model.UiState
 import com.example.data.model.WhatsAppConfig
@@ -114,7 +113,7 @@ fun ComplaintsScreen(
 ) {
     val complaints = (complaintsState as? UiState.Success)?.data.orEmpty()
     val waConfig = (whatsAppConfigState as? UiState.Success)?.data
-    val waConnected = waConfig?.statusEnum() == ConnectionStatus.CONNECTED
+    val waConnected = waConfig?.isAnyCloudConnected() == true
 
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<ComplaintStatus?>(null) }

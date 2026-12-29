@@ -5,6 +5,7 @@ const helmet = require("helmet");
 const admin = require("firebase-admin");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { GoogleGenAI } = require("@google/genai");
+const { LinkedDeviceManager } = require("./linkedDeviceManager");
 
 const app = express();
 app.use(helmet());
@@ -25,8 +26,20 @@ if (!admin.apps.length) {
 const DATABASE_ID =
   process.env.FIRESTORE_DATABASE_ID ||
   "ai-studio-android-faizai-b1772bfa-fea2-43b1-ba7b-29199e1b925a";
+const GCP_PROJECT_ID =
+  process.env.GOOGLE_CLOUD_PROJECT ||
+  process.env.GCLOUD_PROJECT ||
+  "gen-lang-client-0085737492";
+const VERTEX_LOCATION = process.env.VERTEX_LOCATION || "us-central1";
+
 const db = getFirestore(admin.app(), DATABASE_ID);
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const ai = process.env.GEMINI_API_KEY
+  ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+  : new GoogleGenAI({
+      vertexai: true,
+      project: GCP_PROJECT_ID,
+      location: VERTEX_LOCATION,
+    });
 
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
 
@@ -142,13 +155,42 @@ function buildSystemInstruction(businessProfile, knowledgeItems, settings, custo
 1. اعتمد فقط على معلومات العمل أدناه وسياق محادثة هذا العميل.
 2. ممنوع اختراع أسعار أو عروض أو معلومات غير موجودة. إذا لم تتوفر الإجابة، وضح للعميل أنك تحتاج للتأكد من الإدارة.
 3. افهم العربية الفصحى واللهجات الخليجية واليمنية والأخطاء الإملائية.
-4. أسلوب الرد: ${style} | طول الرد: ${length}.
-5. إذا طلب العميل التحدث مع موظف بشري، أضف [HANDOFF_REQUIRED] في نهاية ردك.
+4. أسلوب الرد: ${style} | طول الرد: ${length} — ورد بإيجاز وذكاء على قدر السؤال فقط دون إطالة أو رسائل مكررة.
+5. إذا طلب العميل التحدث مع شخص معيّن أو موظف بشري، رحّب بطلبه واستمر بمساعدته دون إيقاف الرد، وأضف [HANDOFF_REQUIRED] في نهاية ردك كتنبيه داخلي لصاحب التطبيق.
 6. إذا عبّر العميل عن شكوى أو استياء أو تأخير أو مشكلة في الطلب/الخدمة، أضف [COMPLAINT_DETECTED] في نهاية ردك.
 
 معلومات العمل:
 ${lines.join("\n")}
   `.trim();
+}
+
+const linkedDevices = new LinkedDeviceManager({
+  db,
+  FieldValue,
+  ai,
+  buildSystemInstruction,
+  detectComplaintKeyword,
+  inferComplaintCategory,
+  normalizeCustomerId,
+});
+
+async function requireFirebaseAuth(req, res, next) {
+  try {
+    const authHeader = req.get("authorization") || "";
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (!match) {
+      return res.status(401).json({ error: "مطلوب تسجيل الدخول بحساب Google أولاً." });
+    }
+    const decoded = await admin.auth().verifyIdToken(match[1].trim());
+    if (!decoded?.uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(decoded.uid)) {
+      return res.status(401).json({ error: "رمز المصادقة غير صالح." });
+    }
+    req.uid = decoded.uid;
+    next();
+  } catch (err) {
+    console.warn("Firebase token verification failed:", err?.message || err);
+    return res.status(401).json({ error: "انتهت صلاحية جلسة الدخول. أعد فتح التطبيق وحاول مجدداً." });
+  }
 }
 
 async function resolveTenantByPhoneNumberId(phoneNumberId) {
@@ -166,7 +208,59 @@ async function resolveTenantByPhoneNumberId(phoneNumberId) {
 }
 
 app.get("/health", (_req, res) => {
-  res.json({ status: "ok", service: "FAIZ AI Backend", timestamp: new Date().toISOString() });
+  res.json({
+    status: "ok",
+    service: "FAIZ AI Backend",
+    linkedDevicesSupported: true,
+    aiConfigured: true,
+    aiMode: process.env.GEMINI_API_KEY ? "gemini-api-key" : "vertex-ai-adc",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Multi-tenant WhatsApp Linked Devices (8-character pairing code + live composing indicator)
+app.post("/api/linked-device/pair", requireFirebaseAuth, async (req, res) => {
+  try {
+    const phoneNumber = req.body?.phoneNumber;
+    const result = await linkedDevices.startPairing(req.uid, phoneNumber);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    const code = err?.statusCode || 500;
+    res.status(code).json({ ok: false, error: err?.message || "تعذر إنشاء كود الربط." });
+  }
+});
+
+app.get("/api/linked-device/status", requireFirebaseAuth, async (req, res) => {
+  try {
+    const status = await linkedDevices.getStatus(req.uid);
+    res.json({ ok: true, ...status });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err?.message || "تعذر قراءة حالة الاتصال." });
+  }
+});
+
+app.post("/api/linked-device/disconnect", requireFirebaseAuth, async (req, res) => {
+  try {
+    const result = await linkedDevices.disconnect(req.uid);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err?.message || "تعذر إلغاء ربط الجهاز." });
+  }
+});
+
+app.post("/api/linked-device/send", requireFirebaseAuth, async (req, res) => {
+  try {
+    const to = req.body?.to;
+    const text = req.body?.text;
+    if (!to || !text || !String(text).trim()) {
+      return res.status(400).json({ ok: false, error: "رقم المستلم ونص الرسالة مطلوبان." });
+    }
+    const result = await linkedDevices.sendText(req.uid, to, text);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    const code = err?.statusCode || 500;
+    res.status(code).json({ ok: false, error: err?.message || "تعذر إرسال الرسالة." });
+  }
 });
 
 // Meta Webhook Verification
@@ -344,10 +438,12 @@ app.post("/webhook", async (req, res) => {
         .map((s) => s.replace(/[^0-9]/g, ""))
         .filter(Boolean);
 
+      const isManuallyPaused =
+        Boolean(customerData?.aiPaused) && customerData?.status === "PAUSED";
       if (
         !workspace.assistantActive ||
         settings.autoReplyEnabled === false ||
-        customerData?.aiPaused ||
+        isManuallyPaused ||
         excluded.includes(fromPhone.replace(/[^0-9]/g, ""))
       ) {
         continue;
@@ -431,7 +527,6 @@ app.post("/webhook", async (req, res) => {
         messageCount: FieldValue.increment(1),
         autoReplyCount: FieldValue.increment(1),
         needsHuman,
-        aiPaused: needsHuman ? true : Boolean(customerData?.aiPaused),
         status: needsHuman ? "HANDOFF" : customerData?.status || "ACTIVE",
         lastContactAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
@@ -458,4 +553,5 @@ app.post("/webhook", async (req, res) => {
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => {
   console.log(`FAIZ AI Backend listening on port ${PORT}`);
+  linkedDevices.restoreActiveSessions();
 });

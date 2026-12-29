@@ -20,6 +20,20 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val envBackendUrl = System.getenv("FAIZ_BACKEND_URL")?.trim()?.trim('"').orEmpty().ifBlank {
+      val envFile = rootProject.file(".env")
+      if (envFile.exists()) {
+        envFile.readLines()
+          .firstOrNull { it.trim().startsWith("FAIZ_BACKEND_URL=") }
+          ?.substringAfter("=")
+          ?.trim()
+          ?.trim('"')
+          .orEmpty()
+      } else ""
+    }
+    val escapedBackendUrl = envBackendUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+    buildConfigField("String", "FAIZ_BACKEND_URL", "\"$escapedBackendUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +90,7 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("FAIZ_BACKEND_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
