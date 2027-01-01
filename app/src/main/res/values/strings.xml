@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">FAIZ AI</string>
     <string name="notification_listener_label">FAIZ AI - الرد التلقائي على واتساب</string>
+    <string name="receipt_alert_channel_name">تنبيهات إيصالات الدفع</string>
+    <string name="receipt_alert_channel_desc">تنبيهات صوتية وفورية عند وصول إيصال دفع جديد من عميل</string>
 </resources>

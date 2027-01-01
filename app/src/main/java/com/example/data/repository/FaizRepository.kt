@@ -108,10 +108,16 @@ class FaizRepository(
                     "whatsappConnected" to false,
                     "whatsappDisplayPhone" to "",
                     "whatsappVerifiedName" to "",
+                    "themeAccent" to "GOLD",
+                    "businessDisplayName" to "",
+                    "businessLogoData" to "",
                     "totalCustomers" to 0L,
                     "totalMessagesReceived" to 0L,
                     "totalAutoReplies" to 0L,
                     "activeConversations" to 0L,
+                    "totalOrders" to 0L,
+                    "totalSales" to 0.0,
+                    "totalProfit" to 0.0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -136,6 +142,12 @@ class FaizRepository(
                         "humanHandoffEnabled" to defaults.humanHandoffEnabled,
                         "handoffKeywords" to defaults.handoffKeywords,
                         "supportArabicDialects" to defaults.supportArabicDialects,
+                        "negotiationEnabled" to defaults.negotiationEnabled,
+                        "maxDiscountPercent" to defaults.maxDiscountPercent,
+                        "specialOffersRules" to defaults.specialOffersRules,
+                        "voiceReplyEnabled" to defaults.voiceReplyEnabled,
+                        "voiceTranscriptionEnabled" to defaults.voiceTranscriptionEnabled,
+                        "allowedDialects" to defaults.allowedDialects,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -197,6 +209,7 @@ class FaizRepository(
             require(profile.businessName.isNotBlank()) { "يرجى إدخال اسم النشاط التجاري" }
             val ref = userDoc(userId).collection("businessProfile").document("main")
             val exists = ref.get().await().exists()
+            val validAccent = if (profile.themeAccent in listOf("GOLD", "EMERALD", "CYAN", "ROYAL_PURPLE")) profile.themeAccent else "GOLD"
             val fields = mutableMapOf<String, Any>(
                 "ownerName" to profile.ownerName.trim().take(120),
                 "businessName" to profile.businessName.trim().take(160),
@@ -209,7 +222,12 @@ class FaizRepository(
                 "contactMethods" to profile.contactMethods.trim().take(1000),
                 "paymentMethods" to profile.paymentMethods.trim().take(1000),
                 "returnPolicy" to profile.returnPolicy.trim().take(2000),
+                "purchaseTerms" to profile.purchaseTerms.trim().take(2000),
+                "warrantyPolicy" to profile.warrantyPolicy.trim().take(2000),
+                "fulfillmentDuration" to profile.fulfillmentDuration.trim().take(500),
                 "specialInstructions" to profile.specialInstructions.trim().take(4000),
+                "logoData" to profile.logoData.take(450000),
+                "themeAccent" to validAccent,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (exists) {
@@ -217,6 +235,17 @@ class FaizRepository(
             } else {
                 fields["createdAt"] = FieldValue.serverTimestamp()
                 ref.set(fields).await()
+            }
+            // Mirror brand identity onto WorkspaceProfile for fast app shell theming
+            runCatching {
+                userDoc(userId).update(
+                    mapOf(
+                        "businessDisplayName" to profile.businessName.trim().take(160),
+                        "businessLogoData" to profile.logoData.take(450000),
+                        "themeAccent" to validAccent,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -391,6 +420,12 @@ class FaizRepository(
                 "humanHandoffEnabled" to settings.humanHandoffEnabled,
                 "handoffKeywords" to settings.handoffKeywords.trim().take(500),
                 "supportArabicDialects" to settings.supportArabicDialects,
+                "negotiationEnabled" to settings.negotiationEnabled,
+                "maxDiscountPercent" to settings.maxDiscountPercent.coerceIn(0, 100),
+                "specialOffersRules" to settings.specialOffersRules.trim().take(2000),
+                "voiceReplyEnabled" to settings.voiceReplyEnabled,
+                "voiceTranscriptionEnabled" to settings.voiceTranscriptionEnabled,
+                "allowedDialects" to settings.allowedDialects.trim().take(500),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (exists) {

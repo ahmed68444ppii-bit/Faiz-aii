@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -23,31 +26,36 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.NavyBorder
-import com.example.ui.theme.NavyCard
-import com.example.ui.theme.NavyCardElevated
-import com.example.ui.theme.NavyDeep
+import com.example.ui.theme.ObsidianBorder
+import com.example.ui.theme.ObsidianCard
+import com.example.ui.theme.ObsidianCardElevated
+import com.example.ui.theme.ObsidianDeep
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
+import com.example.ui.util.decodeBase64ToBitmap
 import com.google.firebase.Timestamp
+import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
 
 @Composable
 fun FaizCard(
     modifier: Modifier = Modifier,
-    borderColor: Color = NavyBorder,
-    containerColor: Color = NavyCard,
+    borderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+    containerColor: Color = ObsidianCard,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
@@ -77,7 +85,7 @@ fun StatusPill(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = color.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.4f))
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -106,7 +114,7 @@ fun StatusPill(
 fun SectionHeader(
     title: String,
     icon: ImageVector,
-    accent: Color = CyanGlow,
+    accent: Color = MaterialTheme.colorScheme.primary,
     subtitle: String? = null
 ) {
     Row(
@@ -115,9 +123,10 @@ fun SectionHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.14f)),
+                .size(38.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(accent.copy(alpha = 0.14f))
+                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(11.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -132,7 +141,8 @@ fun SectionHeader(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -155,9 +165,11 @@ fun FaizTextField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else 5,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailingIcon: @Composable (() -> Unit)? = null
 ) {
+    val accent = MaterialTheme.colorScheme.primary
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -166,26 +178,75 @@ fun FaizTextField(
         singleLine = singleLine,
         minLines = minLines,
         maxLines = maxLines,
+        keyboardOptions = keyboardOptions,
         visualTransformation = visualTransformation,
         trailingIcon = trailingIcon,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = CyanGlow,
-            unfocusedBorderColor = NavyBorder,
-            focusedContainerColor = NavyDeep.copy(alpha = 0.65f),
-            unfocusedContainerColor = NavyCardElevated.copy(alpha = 0.4f),
-            focusedLabelColor = CyanGlow,
+            focusedBorderColor = accent,
+            unfocusedBorderColor = ObsidianBorder,
+            focusedContainerColor = ObsidianDeep.copy(alpha = 0.72f),
+            unfocusedContainerColor = ObsidianCardElevated.copy(alpha = 0.45f),
+            focusedLabelColor = accent,
             unfocusedLabelColor = TextMuted,
             focusedTextColor = TextPrimary,
             unfocusedTextColor = TextPrimary,
-            cursorColor = CyanGlow
+            cursorColor = accent
         ),
         modifier = modifier.fillMaxWidth()
     )
+}
+
+@Composable
+fun Base64ImagePreview(
+    base64Data: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+    cornerRadius: Dp = 12.dp,
+    fallbackIcon: ImageVector? = null
+) {
+    val bitmap = remember(base64Data) { decodeBase64ToBitmap(base64Data) }
+    val accent = MaterialTheme.colorScheme.primary
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(cornerRadius))
+                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(cornerRadius))
+        )
+    } else if (fallbackIcon != null) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(accent.copy(alpha = 0.14f))
+                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(cornerRadius)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = contentDescription,
+                tint = accent,
+                modifier = Modifier.size(size * 0.48f)
+            )
+        }
+    }
 }
 
 fun formatArabicTimestamp(timestamp: Timestamp?): String {
     if (timestamp == null) return "الآن"
     val formatter = SimpleDateFormat("dd MMM • hh:mm a", Locale("ar"))
     return formatter.format(timestamp.toDate())
+}
+
+fun formatCurrency(amount: Double): String {
+    val nf = NumberFormat.getNumberInstance(Locale.US).apply {
+        minimumFractionDigits = if (amount % 1.0 == 0.0) 0 else 2
+        maximumFractionDigits = 2
+    }
+    return nf.format(amount)
 }

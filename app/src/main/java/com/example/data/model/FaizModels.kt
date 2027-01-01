@@ -96,6 +96,19 @@ enum class CustomerStatus(val arabicLabel: String) {
     }
 }
 
+enum class CustomerTier(val arabicLabel: String) {
+    NEW("عميل جديد"),
+    PROSPECT("عميل محتمل"),
+    REGULAR("عميل دائم"),
+    VIP("عميل VIP"),
+    FLAGGED("متابعة خاصة");
+
+    companion object {
+        fun fromRaw(raw: String?): CustomerTier =
+            entries.firstOrNull { it.name == raw } ?: NEW
+    }
+}
+
 enum class SenderType(val arabicLabel: String) {
     CUSTOMER("العميل"),
     AI("الذكاء الاصطناعي"),
@@ -136,6 +149,13 @@ enum class LogEventType(val arabicLabel: String) {
     AI_REPLY("رد Gemini"),
     HANDOFF("تحويل بشري"),
     COMPLAINT("شكوى عميل"),
+    ORDER("الطلبات"),
+    RECEIPT("الإيصالات"),
+    PAYMENT("المدفوعات"),
+    ALERT("التنبيهات"),
+    BACKUP("النسخ الاحتياطي"),
+    TRAINING("التدريب"),
+    VOICE("رسالة صوتية"),
     SYSTEM("النظام"),
     ERROR("خطأ");
 
@@ -192,6 +212,71 @@ enum class ComplaintStatus(val arabicLabel: String) {
     }
 }
 
+enum class PaymentMethodType(val arabicLabel: String) {
+    ONECASH("ون كاش"),
+    JEEB("جيب"),
+    BANK_TRANSFER("تحويل بنكي"),
+    WALLET("محفظة إلكترونية"),
+    OTHER("طريقة أخرى");
+
+    companion object {
+        fun fromRaw(raw: String?): PaymentMethodType =
+            entries.firstOrNull { it.name == raw } ?: OTHER
+    }
+}
+
+enum class OrderItemType(val arabicLabel: String) {
+    SERVICE("خدمة / منتج"),
+    SUBSCRIPTION("اشتراك رقمي"),
+    CUSTOM("طلب مخصص");
+
+    companion object {
+        fun fromRaw(raw: String?): OrderItemType =
+            entries.firstOrNull { it.name == raw } ?: SERVICE
+    }
+}
+
+enum class OrderStatus(val arabicLabel: String) {
+    NEW("طلب جديد"),
+    AWAITING_PAYMENT("بانتظار الدفع"),
+    RECEIPT_RECEIVED("وصل الإيصال"),
+    AWAITING_VERIFICATION("بانتظار التحقق"),
+    PAYMENT_CONFIRMED("مدفوع ومؤكد"),
+    IN_PROGRESS("قيد التنفيذ"),
+    AWAITING_DELIVERY("بانتظار التسليم"),
+    DELIVERED("مكتمل ومسلّم"),
+    CANCELLED("ملغي");
+
+    companion object {
+        fun fromRaw(raw: String?): OrderStatus =
+            entries.firstOrNull { it.name == raw } ?: NEW
+    }
+}
+
+enum class ReceiptVerificationStatus(val arabicLabel: String) {
+    PENDING("بانتظار المراجعة"),
+    VERIFIED("تم تأكيد الدفع"),
+    REJECTED("مرفوض"),
+    DUPLICATE("مكرر / مشتبه به");
+
+    companion object {
+        fun fromRaw(raw: String?): ReceiptVerificationStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+enum class AlertToneType(val arabicLabel: String) {
+    ALARM("منبه قوي"),
+    RINGTONE("نغمة رنين عالية"),
+    NOTIFICATION("إشعار متوسط"),
+    CUSTOM_LOUD("رنين طوارئ متواصل");
+
+    companion object {
+        fun fromRaw(raw: String?): AlertToneType =
+            entries.firstOrNull { it.name == raw } ?: ALARM
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class WorkspaceProfile(
@@ -203,10 +288,16 @@ data class WorkspaceProfile(
     val whatsappConnected: Boolean = false,
     val whatsappDisplayPhone: String = "",
     val whatsappVerifiedName: String = "",
+    val themeAccent: String = "GOLD",
+    val businessDisplayName: String = "",
+    val businessLogoData: String = "",
     val totalCustomers: Long = 0L,
     val totalMessagesReceived: Long = 0L,
     val totalAutoReplies: Long = 0L,
     val activeConversations: Long = 0L,
+    val totalOrders: Long = 0L,
+    val totalSales: Double = 0.0,
+    val totalProfit: Double = 0.0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -226,7 +317,12 @@ data class BusinessProfile(
     val contactMethods: String = "",
     val paymentMethods: String = "",
     val returnPolicy: String = "",
+    val purchaseTerms: String = "",
+    val warrantyPolicy: String = "",
+    val fulfillmentDuration: String = "",
     val specialInstructions: String = "",
+    val logoData: String = "",
+    val themeAccent: String = "GOLD",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -282,11 +378,11 @@ data class WhatsAppConfig(
 data class AssistantSettings(
     @DocumentId val id: String = "",
     val autoReplyEnabled: Boolean = true,
-    val replyStyle: String = ReplyStyle.PROFESSIONAL.name,
+    val replyStyle: String = ReplyStyle.GULF_WARM.name,
     val personaName: String = "مساعد FAIZ AI",
     val replyLength: String = ReplyLength.MEDIUM.name,
-    val welcomeMessage: String = "أهلاً وسهلاً بك! كيف يمكننا خدمتك اليوم؟",
-    val outOfHoursMessage: String = "شكراً لتواصلك معنا. نحن حالياً خارج أوقات الدوام، وسنرد عليك فور عودتنا.",
+    val welcomeMessage: String = "👋 أهلاً وسهلاً بك في [اسم النشاط]\n✨ يسعدنا خدمتك.\nكيف نقدر نساعدك اليوم؟",
+    val outOfHoursMessage: String = "شكراً لتواصلك معنا في [اسم النشاط]. نحن حالياً خارج أوقات الدوام، وسنرد عليك فور عودتنا.",
     val excludedNumbers: String = "",
     val workingHoursEnabled: Boolean = false,
     val workStartHour: String = "09:00",
@@ -294,6 +390,12 @@ data class AssistantSettings(
     val humanHandoffEnabled: Boolean = true,
     val handoffKeywords: String = "موظف,بشري,مدير,شكوى,مشكلة,استرجاع",
     val supportArabicDialects: Boolean = true,
+    val negotiationEnabled: Boolean = true,
+    val maxDiscountPercent: Int = 10,
+    val specialOffersRules: String = "",
+    val voiceReplyEnabled: Boolean = true,
+    val voiceTranscriptionEnabled: Boolean = true,
+    val allowedDialects: String = "اليمنية، الخليجية، السعودية، الفصحى",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -308,6 +410,7 @@ data class Customer(
     val phoneNumber: String = "",
     val displayName: String = "",
     val status: String = CustomerStatus.ACTIVE.name,
+    val tier: String = CustomerTier.NEW.name,
     val aiPaused: Boolean = false,
     val needsHuman: Boolean = false,
     val adminNotes: String = "",
@@ -315,12 +418,16 @@ data class Customer(
     val lastSenderType: String = SenderType.CUSTOMER.name,
     val messageCount: Long = 0L,
     val autoReplyCount: Long = 0L,
+    val totalOrdersCount: Int = 0,
+    val totalSpent: Double = 0.0,
+    val activeOrderId: String = "",
     @ServerTimestamp val firstContactAt: Timestamp? = null,
     @ServerTimestamp val lastContactAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun statusEnum(): CustomerStatus = CustomerStatus.fromRaw(status)
+    fun tierEnum(): CustomerTier = CustomerTier.fromRaw(tier)
     fun lastSenderEnum(): SenderType = SenderType.fromRaw(lastSenderType)
 }
 
@@ -376,6 +483,184 @@ data class CustomerComplaint(
     fun categoryEnum(): ComplaintCategory = ComplaintCategory.fromRaw(category)
     fun priorityEnum(): ComplaintPriority = ComplaintPriority.fromRaw(priority)
     fun statusEnum(): ComplaintStatus = ComplaintStatus.fromRaw(status)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ServiceItem(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val category: String = "خدمات عامة",
+    val description: String = "",
+    val imageData: String = "",
+    val buyPrice: Double = 0.0,
+    val sellPrice: Double = 0.0,
+    val minAllowedPrice: Double = 0.0,
+    val profit: Double = 0.0,
+    val executionTime: String = "",
+    val warrantyDuration: String = "",
+    val warrantyTerms: String = "",
+    val stockQty: Int = 99,
+    val available: Boolean = true,
+    val supplierId: String = "",
+    val supplierName: String = "",
+    val requiredInfo: String = "",
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SubscriptionPlan(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val company: String = "",
+    val planType: String = "",
+    val duration: String = "شهر واحد",
+    val buyPrice: Double = 0.0,
+    val sellPrice: Double = 0.0,
+    val minAllowedPrice: Double = 0.0,
+    val features: String = "",
+    val deliveryMethod: String = "",
+    val activationTime: String = "",
+    val warrantyDuration: String = "",
+    val warrantyTerms: String = "",
+    val available: Boolean = true,
+    val supplierInfo: String = "",
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun computedProfit(): Double = ((sellPrice - buyPrice) * 100.0).toLong() / 100.0
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentMethodConfig(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val methodType: String = PaymentMethodType.ONECASH.name,
+    val accountNumber: String = "",
+    val beneficiaryName: String = "",
+    val instructions: String = "",
+    val qrImageData: String = "",
+    val enabled: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun typeEnum(): PaymentMethodType = PaymentMethodType.fromRaw(methodType)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Supplier(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val contactInfo: String = "",
+    val servicesSummary: String = "",
+    val defaultBuyPriceInfo: String = "",
+    val executionTime: String = "",
+    val warrantySummary: String = "",
+    val totalOrders: Int = 0,
+    val notes: String = "",
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class OrderRecord(
+    @DocumentId val id: String = "",
+    val orderNumber: String = "",
+    val customerId: String = "",
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val itemType: String = OrderItemType.SERVICE.name,
+    val itemId: String = "",
+    val serviceName: String = "",
+    val buyPrice: Double = 0.0,
+    val finalSellPrice: Double = 0.0,
+    val profit: Double = 0.0,
+    val negotiatedDiscountApplied: Double = 0.0,
+    val paymentMethodName: String = "",
+    val receiptId: String = "",
+    val receiptUrl: String = "",
+    val supplierId: String = "",
+    val supplierName: String = "",
+    val status: String = OrderStatus.NEW.name,
+    val staffNotes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun itemTypeEnum(): OrderItemType = OrderItemType.fromRaw(itemType)
+    fun statusEnum(): OrderStatus = OrderStatus.fromRaw(status)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentReceipt(
+    @DocumentId val id: String = "",
+    val orderId: String = "",
+    val orderNumber: String = "",
+    val customerId: String = "",
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val amount: Double = 0.0,
+    val expectedAmount: Double = 0.0,
+    val transactionRef: String = "",
+    val txDate: String = "",
+    val beneficiaryName: String = "",
+    val paymentMethodName: String = "",
+    val imageData: String = "",
+    val imageHash: String = "",
+    val duplicateFlag: Boolean = false,
+    val aiAnalysisNotes: String = "",
+    val verificationStatus: String = ReceiptVerificationStatus.PENDING.name,
+    val verifiedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun statusEnum(): ReceiptVerificationStatus = ReceiptVerificationStatus.fromRaw(verificationStatus)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class StaffMember(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val roleTitle: String = "موظف خدمة عملاء",
+    val active: Boolean = true,
+    val canViewOrders: Boolean = true,
+    val canReplyCustomers: Boolean = true,
+    val canConfirmPayment: Boolean = false,
+    val canDeliverOrders: Boolean = true,
+    val canManageServices: Boolean = false,
+    val canEditPrices: Boolean = false,
+    val canViewProfits: Boolean = false,
+    val canManageSettings: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AlertConfig(
+    @DocumentId val id: String = "",
+    val enabled: Boolean = true,
+    val ringtoneName: String = AlertToneType.ALARM.name,
+    val volumePercent: Int = 95,
+    val ringDurationSec: Int = 120,
+    val pauseDurationSec: Int = 60,
+    val repeatCount: Int = 3,
+    val vibrationEnabled: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toneEnum(): AlertToneType = AlertToneType.fromRaw(ringtoneName)
 }
 
 sealed interface UiState<out T> {

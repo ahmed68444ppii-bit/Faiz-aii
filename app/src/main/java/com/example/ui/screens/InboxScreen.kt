@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.os.Build
+import android.speech.tts.TextToSpeech
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -26,14 +33,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SupportAgent
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,10 +66,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.ChatMessage
 import com.example.data.model.Customer
@@ -84,7 +98,10 @@ import com.example.ui.theme.NavyVoid
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.util.readUriBytes
 import kotlinx.coroutines.flow.Flow
+import java.io.File
+import java.util.Locale
 
 @Composable
 fun InboxScreen(
@@ -93,10 +110,13 @@ fun InboxScreen(
     selectedCustomerId: String?,
     streamingDraft: String,
     isBusy: Boolean,
+    voiceReplyEnabled: Boolean = true,
+    canReplyCustomers: Boolean = true,
     onSelectCustomer: (String?) -> Unit,
     observeMessages: (String) -> Flow<UiState<List<ChatMessage>>>,
     onSendManualReply: (Customer, String, Boolean) -> Unit,
     onSimulateIncomingAndReply: (phone: String, name: String, text: String, history: List<ChatMessage>, sendWa: Boolean) -> Unit,
+    onSendVoiceMessage: (audioBytes: ByteArray, mimeType: String, customer: Customer, history: List<ChatMessage>, sendWa: Boolean) -> Unit = { _, _, _, _, _ -> },
     onToggleCustomerAi: (Customer) -> Unit,
     onEscalateCustomer: (Customer) -> Unit,
     onUpdateNotes: (String, String) -> Unit,
@@ -157,11 +177,14 @@ fun InboxScreen(
                             waConnected = waConnected,
                             streamingDraft = streamingDraft,
                             isBusy = isBusy,
+                            voiceReplyEnabled = voiceReplyEnabled,
+                            canReplyCustomers = canReplyCustomers,
                             observeMessages = observeMessages,
                             showBackButton = false,
                             onBack = { onSelectCustomer(null) },
                             onSendManualReply = onSendManualReply,
                             onSimulateIncomingAndReply = onSimulateIncomingAndReply,
+                            onSendVoiceMessage = onSendVoiceMessage,
                             onToggleCustomerAi = onToggleCustomerAi,
                             onEscalateCustomer = onEscalateCustomer,
                             onUpdateNotes = onUpdateNotes,
@@ -185,11 +208,14 @@ fun InboxScreen(
                     waConnected = waConnected,
                     streamingDraft = streamingDraft,
                     isBusy = isBusy,
+                    voiceReplyEnabled = voiceReplyEnabled,
+                    canReplyCustomers = canReplyCustomers,
                     observeMessages = observeMessages,
                     showBackButton = true,
                     onBack = { onSelectCustomer(null) },
                     onSendManualReply = onSendManualReply,
                     onSimulateIncomingAndReply = onSimulateIncomingAndReply,
+                    onSendVoiceMessage = onSendVoiceMessage,
                     onToggleCustomerAi = onToggleCustomerAi,
                     onEscalateCustomer = onEscalateCustomer,
                     onUpdateNotes = onUpdateNotes,
@@ -414,16 +440,20 @@ private fun ConversationDetailPane(
     waConnected: Boolean,
     streamingDraft: String,
     isBusy: Boolean,
+    voiceReplyEnabled: Boolean,
+    canReplyCustomers: Boolean,
     observeMessages: (String) -> Flow<UiState<List<ChatMessage>>>,
     showBackButton: Boolean,
     onBack: () -> Unit,
     onSendManualReply: (Customer, String, Boolean) -> Unit,
     onSimulateIncomingAndReply: (phone: String, name: String, text: String, history: List<ChatMessage>, sendWa: Boolean) -> Unit,
+    onSendVoiceMessage: (audioBytes: ByteArray, mimeType: String, customer: Customer, history: List<ChatMessage>, sendWa: Boolean) -> Unit,
     onToggleCustomerAi: (Customer) -> Unit,
     onEscalateCustomer: (Customer) -> Unit,
     onUpdateNotes: (String, String) -> Unit,
     onDeleteCustomer: () -> Unit
 ) {
+    val context = LocalContext.current
     val messagesFlow = remember(customer.id) { observeMessages(customer.id) }
     val messagesState by messagesFlow.collectAsStateWithLifecycle(initialValue = UiState.Loading)
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
@@ -435,6 +465,91 @@ private fun ConversationDetailPane(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var dispatchViaWhatsApp by remember(waConnected) { mutableStateOf(waConnected) }
     var simulateIncomingMode by remember { mutableStateOf(false) }
+    var isRecording by remember { mutableStateOf(false) }
+    var audioRecordError by remember { mutableStateOf<String?>(null) }
+
+    val recorderHolder = remember { arrayOfNulls<MediaRecorder>(1) }
+    val recordFileHolder = remember { arrayOfNulls<File>(1) }
+
+    var ttsReady by remember { mutableStateOf(false) }
+    val ttsHolder = remember { arrayOfNulls<TextToSpeech>(1) }
+    DisposableEffect(context) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine?.language = Locale("ar")
+                ttsReady = true
+            }
+        }
+        ttsHolder[0] = engine
+        onDispose {
+            runCatching {
+                recorderHolder[0]?.stop()
+                recorderHolder[0]?.release()
+            }
+            recorderHolder[0] = null
+            runCatching {
+                engine?.stop()
+                engine?.shutdown()
+            }
+            ttsHolder[0] = null
+        }
+    }
+
+    val audioFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val pair = readUriBytes(context, uri) ?: return@rememberLauncherForActivityResult
+            onSendVoiceMessage(pair.first, pair.second, customer, messages, dispatchViaWhatsApp)
+        }
+    }
+
+    fun startRecordingAudio() {
+        runCatching {
+            val file = File(context.cacheDir, "faiz_voice_${System.currentTimeMillis()}.m4a")
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            recorderHolder[0] = recorder
+            recordFileHolder[0] = file
+            isRecording = true
+            audioRecordError = null
+        }.onFailure { err ->
+            isRecording = false
+            audioRecordError = "تعذر تشغيل الميكروفون: ${err.localizedMessage ?: "غير متاح"}"
+        }
+    }
+
+    fun stopRecordingAndSend() {
+        val recorder = recorderHolder[0]
+        val file = recordFileHolder[0]
+        recorderHolder[0] = null
+        recordFileHolder[0] = null
+        isRecording = false
+        runCatching {
+            recorder?.stop()
+            recorder?.release()
+        }
+        if (file != null && file.exists()) {
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            file.delete()
+            if (bytes != null && bytes.isNotEmpty()) {
+                onSendVoiceMessage(bytes, "audio/mp4", customer, messages, dispatchViaWhatsApp)
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecordingAudio() else audioRecordError = "يرجى السماح بصلاحية الميكروفون لتسجيل الرسائل الصوتية."
+    }
 
     val displayedMessages = if (messageSearch.isBlank()) {
         messages
@@ -531,7 +646,13 @@ private fun ConversationDetailPane(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(displayedMessages, key = { it.id }) { msg ->
-                MessageBubble(msg = msg)
+                MessageBubble(
+                    msg = msg,
+                    showSpeakButton = voiceReplyEnabled && ttsReady && msg.senderEnum() == SenderType.AI,
+                    onSpeak = { textToSpeak ->
+                        ttsHolder[0]?.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, msg.id)
+                    }
+                )
             }
             if (streamingDraft.isNotBlank()) {
                 item {
@@ -585,15 +706,62 @@ private fun ConversationDetailPane(
                     }
                 }
 
+                if (!canReplyCustomers) {
+                    Text(
+                        text = "صلاحيات الموظف الحالي لا تسمح بإرسال ردود للعملاء.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = AmberWarning
+                    )
+                }
+                if (audioRecordError != null) {
+                    Text(
+                        text = audioRecordError!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CrimsonError
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    IconButton(
+                        onClick = { audioFileLauncher.launch(arrayOf("audio/*")) },
+                        enabled = !isBusy && canReplyCustomers,
+                        modifier = Modifier.testTag("upload_voice_audio_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AudioFile,
+                            contentDescription = "رفع ملف صوتي للرد الذكي",
+                            tint = CyanGlow
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (isRecording) {
+                                stopRecordingAndSend()
+                            } else {
+                                val hasMic = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasMic) startRecordingAudio() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        enabled = !isBusy && canReplyCustomers,
+                        modifier = Modifier.testTag("record_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = if (isRecording) "إيقاف التسجيل وإرسال الصوت" else "تسجيل رسالة صوتية",
+                            tint = if (isRecording) CrimsonError else EmeraldWhatsApp
+                        )
+                    }
                     FaizTextField(
                         value = composerText,
                         onValueChange = { composerText = it },
-                        label = if (simulateIncomingMode) "اكتب رسالة كعميل ليقرأها Gemini..." else "اكتب رد الإدارة للعميل...",
+                        label = if (isRecording) "جاري تسجيل الصوت..." else if (simulateIncomingMode) "اكتب رسالة كعميل ليقرأها Gemini..." else "اكتب رد الإدارة للعميل...",
                         singleLine = false,
                         maxLines = 4,
                         modifier = Modifier.weight(1f)
@@ -616,7 +784,7 @@ private fun ConversationDetailPane(
                                 }
                             }
                         },
-                        enabled = !isBusy && composerText.isNotBlank(),
+                        enabled = !isBusy && canReplyCustomers && composerText.isNotBlank(),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (simulateIncomingMode) CyanGlow else EmeraldWhatsApp,
@@ -702,7 +870,11 @@ private fun ConversationDetailPane(
 }
 
 @Composable
-private fun MessageBubble(msg: ChatMessage) {
+private fun MessageBubble(
+    msg: ChatMessage,
+    showSpeakButton: Boolean = false,
+    onSpeak: (String) -> Unit = {}
+) {
     val sender = msg.senderEnum()
     val isCustomer = sender == SenderType.CUSTOMER
     val bubbleBg = when (sender) {
@@ -732,7 +904,8 @@ private fun MessageBubble(msg: ChatMessage) {
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = sender.arabicLabel,
@@ -740,11 +913,26 @@ private fun MessageBubble(msg: ChatMessage) {
                         color = senderAccent,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = formatArabicTimestamp(msg.createdAt),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showSpeakButton) {
+                            IconButton(
+                                onClick = { onSpeak(msg.text) },
+                                modifier = Modifier.testTag("tts_speak_button_${msg.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VolumeUp,
+                                    contentDescription = "تشغيل الرد صوتياً",
+                                    tint = CyanGlow,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = formatArabicTimestamp(msg.createdAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
                 }
                 Text(
                     text = msg.text,

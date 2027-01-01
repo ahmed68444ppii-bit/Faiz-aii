@@ -121,25 +121,101 @@ function inferComplaintCategory(text) {
   return "SERVICE";
 }
 
-function buildSystemInstruction(businessProfile, knowledgeItems, settings, customerName) {
+const ORDER_INTENT_REGEX = /\[ORDER_INTENT:\s*service=([^|\]]*)\|\s*price=([^|\]]*)\|\s*payment=([^\]]*)\]/;
+
+function stripAiControlTags(raw) {
+  return String(raw || "")
+    .replace(/\[HANDOFF_REQUIRED\]/g, "")
+    .replace(/\[COMPLAINT_DETECTED\]/g, "")
+    .replace(/\[ORDER_INTENT:[^\]]*\]/g, "")
+    .trim();
+}
+
+function buildSystemInstruction(
+  businessProfile,
+  knowledgeItems,
+  settings,
+  customerName,
+  catalog = {}
+) {
   const persona = settings?.personaName || "مساعد FAIZ AI";
-  const style = settings?.replyStyle || "PROFESSIONAL";
+  const style = settings?.replyStyle || "GULF_WARM";
   const length = settings?.replyLength || "MEDIUM";
+  const businessName = businessProfile?.businessName || "نشاطنا التجاري";
+  const welcomeTpl =
+    settings?.welcomeMessage ||
+    "👋 أهلاً وسهلاً بك في [اسم النشاط]\n✨ يسعدنا خدمتك.\nكيف نقدر نساعدك اليوم؟";
+  const welcomeGreeting = welcomeTpl.replace(/\[اسم النشاط\]/g, businessName);
 
   const lines = [];
   if (businessProfile) {
     if (businessProfile.businessName) lines.push(`- اسم النشاط: ${businessProfile.businessName}`);
-    if (businessProfile.ownerName) lines.push(`- صاحب العمل: ${businessProfile.ownerName}`);
     if (businessProfile.businessDescription) lines.push(`- الوصف: ${businessProfile.businessDescription}`);
-    if (businessProfile.servicesSummary) lines.push(`- الخدمات: ${businessProfile.servicesSummary}`);
-    if (businessProfile.pricingSummary) lines.push(`- الأسعار: ${businessProfile.pricingSummary}`);
+    if (businessProfile.servicesSummary) lines.push(`- ملخص الخدمات: ${businessProfile.servicesSummary}`);
+    if (businessProfile.pricingSummary) lines.push(`- ملخص الأسعار: ${businessProfile.pricingSummary}`);
     if (businessProfile.offersSummary) lines.push(`- العروض: ${businessProfile.offersSummary}`);
     if (businessProfile.workingHours) lines.push(`- أوقات الدوام: ${businessProfile.workingHours}`);
     if (businessProfile.location) lines.push(`- الموقع: ${businessProfile.location}`);
     if (businessProfile.contactMethods) lines.push(`- التواصل: ${businessProfile.contactMethods}`);
-    if (businessProfile.paymentMethods) lines.push(`- الدفع: ${businessProfile.paymentMethods}`);
+    if (businessProfile.purchaseTerms) lines.push(`- شروط الشراء: ${businessProfile.purchaseTerms}`);
+    if (businessProfile.warrantyPolicy) lines.push(`- سياسة الضمان: ${businessProfile.warrantyPolicy}`);
+    if (businessProfile.fulfillmentDuration) lines.push(`- مدة التنفيذ: ${businessProfile.fulfillmentDuration}`);
+    if (businessProfile.paymentMethods) lines.push(`- ملاحظات الدفع: ${businessProfile.paymentMethods}`);
     if (businessProfile.returnPolicy) lines.push(`- الاستبدال والاسترجاع: ${businessProfile.returnPolicy}`);
     if (businessProfile.specialInstructions) lines.push(`- تعليمات خاصة: ${businessProfile.specialInstructions}`);
+  }
+
+  const services = Array.isArray(catalog.services) ? catalog.services : [];
+  if (services.length > 0) {
+    lines.push("\n📦 كتالوج المنتجات والخدمات:");
+    for (const s of services.slice(0, 80)) {
+      const avail = s.available !== false && (s.stockQty === undefined || s.stockQty > 0)
+        ? `متوفر (${s.stockQty ?? 99})`
+        : "غير متوفر حالياً";
+      lines.push(
+        `* ${s.name} [${s.category || "عام"}] | السعر: ${s.sellPrice} | أقل سعر مسموح: ${s.minAllowedPrice || s.sellPrice} | ${avail}` +
+          (s.executionTime ? ` | التنفيذ: ${s.executionTime}` : "") +
+          (s.warrantyDuration ? ` | الضمان: ${s.warrantyDuration}` : "") +
+          (s.warrantyTerms ? ` | شروط الضمان: ${s.warrantyTerms}` : "") +
+          (s.requiredInfo ? ` | المطلوب: ${s.requiredInfo}` : "") +
+          (s.description ? ` | الوصف: ${s.description}` : "")
+      );
+    }
+  }
+
+  const subscriptions = Array.isArray(catalog.subscriptions) ? catalog.subscriptions : [];
+  if (subscriptions.length > 0) {
+    lines.push("\n🤖 الاشتراكات الرقمية واشتراكات الذكاء الاصطناعي:");
+    for (const sub of subscriptions.slice(0, 60)) {
+      const avail = sub.available !== false ? "متوفر" : "غير متوفر حالياً";
+      lines.push(
+        `* ${sub.name} (${sub.company || ""} - ${sub.planType || ""} - ${sub.duration || ""}) | السعر: ${sub.sellPrice} | أقل سعر مسموح: ${sub.minAllowedPrice || sub.sellPrice} | ${avail}` +
+          (sub.activationTime ? ` | التفعيل: ${sub.activationTime}` : "") +
+          (sub.deliveryMethod ? ` | التسليم: ${sub.deliveryMethod}` : "") +
+          (sub.warrantyDuration ? ` | الضمان: ${sub.warrantyDuration}` : "") +
+          (sub.features ? ` | المميزات: ${sub.features}` : "")
+      );
+    }
+  }
+
+  const enabledPayments = (Array.isArray(catalog.paymentMethods) ? catalog.paymentMethods : [])
+    .filter((pm) => pm.enabled !== false);
+  if (enabledPayments.length > 0) {
+    lines.push("\n💳 طرق الدفع المفعلة (اعرضها فقط عند طلب الشراء):");
+    for (const pm of enabledPayments) {
+      lines.push(
+        `* ${pm.name} | رقم الحساب: ${pm.accountNumber} | المستفيد: ${pm.beneficiaryName}` +
+          (pm.instructions ? ` | تعليمات: ${pm.instructions}` : "")
+      );
+    }
+  }
+
+  const orders = Array.isArray(catalog.customerOrders) ? catalog.customerOrders : [];
+  if (orders.length > 0) {
+    lines.push("\n🛒 طلبات هذا العميل:");
+    for (const o of orders.slice(0, 6)) {
+      lines.push(`* ${o.orderNumber} | ${o.serviceName} | السعر: ${o.finalSellPrice} | الحالة: ${o.status}`);
+    }
   }
 
   for (const item of knowledgeItems) {
@@ -148,20 +224,93 @@ function buildSystemInstruction(businessProfile, knowledgeItems, settings, custo
     if (item.answer) lines.push(`  الإجابة المعتمدة: ${item.answer}`);
   }
 
-  return `
-أنت "${persona}"، مساعد خدمة العملاء الذكي عبر واتساب.
-اسم العميل: ${customerName || "عميلنا الكريم"}.
-القواعد الصارمة:
-1. اعتمد فقط على معلومات العمل أدناه وسياق محادثة هذا العميل.
-2. ممنوع اختراع أسعار أو عروض أو معلومات غير موجودة. إذا لم تتوفر الإجابة، وضح للعميل أنك تحتاج للتأكد من الإدارة.
-3. افهم العربية الفصحى واللهجات الخليجية واليمنية والأخطاء الإملائية.
-4. أسلوب الرد: ${style} | طول الرد: ${length} — ورد بإيجاز وذكاء على قدر السؤال فقط دون إطالة أو رسائل مكررة.
-5. إذا طلب العميل التحدث مع شخص معيّن أو موظف بشري، رحّب بطلبه واستمر بمساعدته دون إيقاف الرد، وأضف [HANDOFF_REQUIRED] في نهاية ردك كتنبيه داخلي لصاحب التطبيق.
-6. إذا عبّر العميل عن شكوى أو استياء أو تأخير أو مشكلة في الطلب/الخدمة، أضف [COMPLAINT_DETECTED] في نهاية ردك.
+  const negotiationSection =
+    settings?.negotiationEnabled !== false
+      ? `التفاوض الذكي مفعل: التزم بسعر البيع ولا تنزل أبداً تحت "أقل سعر مسموح" أو خصم ${settings?.maxDiscountPercent ?? 10}% إلا وفق العروض (${settings?.specialOffersRules || "لا توجد عروض إضافية"}). عند موافقة العميل على الشراء، اعرض طرق الدفع المفعلة واطلب الإيصال وأضف بنهاية ردك: [ORDER_INTENT: service=اسم الخدمة| price=السعر الرقمي| payment=طريقة الدفع]`
+      : "التفاوض غير مفعل: التزم بسعر البيع المحدد فقط.";
 
-معلومات العمل:
+  return `
+أنت "${persona}"، مستشار المبيعات وخدمة العملاء الذكي لـ "${businessName}" عبر واتساب.
+اسم العميل: ${customerName || "عميلنا الكريم"}.
+الترحيب المعتمد عند أول تواصل (لا تكرره في كل رسالة):
+${welcomeGreeting}
+
+القواعد الصارمة:
+1. اعتمد فقط على معلومات العمل والكتالوج أدناه وسياق محادثة هذا العميل. ممنوع اختراع أسعار أو معلومات غير موجودة.
+2. ممنوع منعاً باتاً كشف أسعار الشراء أو الأرباح أو بيانات الموردين أو بيانات صاحب النشاط الخاصة.
+3. افهم جميع اللهجات العربية (${settings?.allowedDialects || "اليمنية، الخليجية، السعودية، الفصحى"}) ورد بلغة العميل وأسلوب ${style} وطول ${length} مع إيموجيات مناسبة.
+4. عند استلام إيصال دفع أو تأكيد تحويل، لا تؤكد الدفع بنفسك نهائياً، بل أخبر العميل أن الإيصال وصل وقيد المراجعة للتسليم.
+5. إذا طلب العميل التحدث مع موظف بشري، رحب بطلبه وواصل مساعدته وأضف [HANDOFF_REQUIRED] في نهاية ردك.
+6. إذا عبّر العميل عن شكوى أو استياء أو تأخير، أضف [COMPLAINT_DETECTED] في نهاية ردك.
+7. ${negotiationSection}
+
+معلومات العمل والكتالوج:
 ${lines.join("\n")}
   `.trim();
+}
+
+async function createOrderFromIntentIfPresent({
+  userRef,
+  customerId,
+  contactName,
+  fromPhone,
+  rawReply,
+  services = [],
+  subscriptions = [],
+}) {
+  const match = ORDER_INTENT_REGEX.exec(String(rawReply || ""));
+  if (!match) return null;
+  const serviceName = (match[1] || "").trim();
+  if (!serviceName) return null;
+  const requestedPrice = parseFloat(String(match[2] || "").replace(/[^0-9.]/g, "")) || 0;
+  const paymentMethodName = (match[3] || "").trim();
+
+  const lowerName = serviceName.toLowerCase();
+  const matchedService = services.find((s) => String(s.name || "").toLowerCase().includes(lowerName) || lowerName.includes(String(s.name || "").toLowerCase()));
+  const matchedSub = !matchedService
+    ? subscriptions.find((s) => String(s.name || "").toLowerCase().includes(lowerName) || lowerName.includes(String(s.name || "").toLowerCase()))
+    : null;
+
+  const catalogItem = matchedService || matchedSub;
+  const buyPrice = Number(catalogItem?.buyPrice || 0);
+  const sellPrice = Number(catalogItem?.sellPrice || requestedPrice || 0);
+  const minAllowed = Number(catalogItem?.minAllowedPrice || sellPrice || 0);
+  const finalPrice = requestedPrice > 0 ? Math.max(requestedPrice, minAllowed > 0 ? minAllowed : requestedPrice) : sellPrice;
+  const profit = Math.round((finalPrice - buyPrice) * 100) / 100;
+  const discountApplied = Math.max(0, Math.round((sellPrice - finalPrice) * 100) / 100);
+
+  const now = new Date();
+  const orderNumber = `ORD-${now.getFullYear().toString().slice(-2)}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${Math.floor(1000 + Math.random() * 8999)}`;
+
+  const orderDoc = await userRef.collection("orders").add({
+    orderNumber,
+    customerId,
+    customerName: contactName || fromPhone,
+    customerPhone: fromPhone,
+    itemType: matchedSub ? "SUBSCRIPTION" : "SERVICE",
+    itemId: catalogItem?.id || "",
+    serviceName: catalogItem?.name || serviceName.slice(0, 200),
+    buyPrice,
+    finalSellPrice: finalPrice,
+    profit,
+    negotiatedDiscountApplied: discountApplied,
+    paymentMethodName: paymentMethodName.slice(0, 120),
+    receiptId: "",
+    receiptUrl: "",
+    supplierId: matchedService?.supplierId || "",
+    supplierName: matchedService?.supplierName || matchedSub?.supplierInfo || "",
+    status: "AWAITING_PAYMENT",
+    staffNotes: "تم إنشاء الطلب تلقائياً بواسطة المساعد الذكي عبر واتساب",
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  await userRef.update({
+    totalOrders: FieldValue.increment(1),
+    updatedAt: FieldValue.serverTimestamp(),
+  }).catch(() => {});
+
+  return { orderId: orderDoc.id, orderNumber };
 }
 
 const linkedDevices = new LinkedDeviceManager({
@@ -169,6 +318,8 @@ const linkedDevices = new LinkedDeviceManager({
   FieldValue,
   ai,
   buildSystemInstruction,
+  stripAiControlTags,
+  createOrderFromIntentIfPresent,
   detectComplaintKeyword,
   inferComplaintCategory,
   normalizeCustomerId,
@@ -347,12 +498,26 @@ app.post("/webhook", async (req, res) => {
       const customerId = normalizeCustomerId(fromPhone);
       const customerRef = userRef.collection("customers").doc(customerId);
 
-      const [custSnap, bpSnap, kbSnap, settingsSnap, historySnap] = await Promise.all([
+      const [
+        custSnap,
+        bpSnap,
+        kbSnap,
+        settingsSnap,
+        historySnap,
+        servicesSnap,
+        subsSnap,
+        paymentsSnap,
+        ordersSnap,
+      ] = await Promise.all([
         customerRef.get(),
         userRef.collection("businessProfile").doc("main").get(),
         userRef.collection("knowledgeItems").get(),
         userRef.collection("assistantSettings").doc("main").get(),
         customerRef.collection("messages").orderBy("createdAt", "desc").limit(12).get(),
+        userRef.collection("services").get(),
+        userRef.collection("subscriptions").get(),
+        userRef.collection("paymentMethods").get(),
+        userRef.collection("orders").where("customerId", "==", customerId).limit(6).get(),
       ]);
 
       const settings = settingsSnap.data() || {};
@@ -364,6 +529,7 @@ app.post("/webhook", async (req, res) => {
           phoneNumber: fromPhone,
           displayName: contactName,
           status: "ACTIVE",
+          tier: "NEW",
           aiPaused: false,
           needsHuman: false,
           adminNotes: "",
@@ -371,6 +537,8 @@ app.post("/webhook", async (req, res) => {
           lastSenderType: "CUSTOMER",
           messageCount: 1,
           autoReplyCount: 0,
+          totalOrdersCount: 0,
+          totalSpent: 0,
           firstContactAt: FieldValue.serverTimestamp(),
           lastContactAt: FieldValue.serverTimestamp(),
           createdAt: FieldValue.serverTimestamp(),
@@ -457,26 +625,53 @@ app.post("/webhook", async (req, res) => {
         }));
 
       const knowledgeItems = kbSnap.docs.map((d) => d.data());
+      const servicesList = servicesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const subsList = subsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const paymentMethodsList = paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const ordersList = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
       const systemInstruction = buildSystemInstruction(
         bpSnap.data(),
         knowledgeItems,
         settings,
-        contactName
+        contactName,
+        {
+          services: servicesList,
+          subscriptions: subsList,
+          paymentMethods: paymentMethodsList,
+          customerOrders: ordersList,
+        }
       );
 
-      const aiRes = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        config: { systemInstruction, temperature: 0.4 },
-        contents: [...history, { role: "user", parts: [{ text: textBody }] }],
-      });
+      let aiRes = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          aiRes = await ai.models.generateContent({
+            model: "gemini-2.5-flash",
+            config: { systemInstruction, temperature: 0.4 },
+            contents: [...history, { role: "user", parts: [{ text: textBody }] }],
+          });
+          break;
+        } catch (err) {
+          if (attempt === 1) throw err;
+          await new Promise((r) => setTimeout(r, 900));
+        }
+      }
 
-      const rawReply = aiRes.text || "";
+      const rawReply = aiRes?.text || "";
       const needsHuman = rawReply.includes("[HANDOFF_REQUIRED]");
       const aiComplaint = rawReply.includes("[COMPLAINT_DETECTED]");
-      const cleanReply = rawReply
-        .replace(/\[HANDOFF_REQUIRED\]/g, "")
-        .replace(/\[COMPLAINT_DETECTED\]/g, "")
-        .trim();
+      await createOrderFromIntentIfPresent({
+        userRef,
+        customerId,
+        contactName,
+        fromPhone,
+        rawReply,
+        services: servicesList,
+        subscriptions: subsList,
+      }).catch((e) => console.warn("Order intent persistence skipped:", e?.message));
+
+      const cleanReply = stripAiControlTags(rawReply);
       if (!cleanReply) continue;
 
       if (aiComplaint && !complaintLogged) {

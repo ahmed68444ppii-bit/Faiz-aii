@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,16 +37,18 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -72,6 +79,7 @@ import com.example.data.model.BusinessProfile
 import com.example.data.model.KnowledgeCategory
 import com.example.data.model.KnowledgeItem
 import com.example.data.model.UiState
+import com.example.ui.components.Base64ImagePreview
 import com.example.ui.components.FaizCard
 import com.example.ui.components.FaizTextField
 import com.example.ui.components.SectionHeader
@@ -86,18 +94,23 @@ import com.example.ui.theme.NavyVoid
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.util.readUriBytes
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BusinessInfoScreen(
     businessProfileState: UiState<BusinessProfile?>,
     knowledgeItemsState: UiState<List<KnowledgeItem>>,
     aiTestState: UiState<String>,
     isBusy: Boolean,
+    aiTestSources: List<String> = emptyList(),
     onSaveBusinessProfile: (BusinessProfile) -> Unit,
     onSaveKnowledgeItem: (KnowledgeItem) -> Unit,
     onDeleteKnowledgeItem: (String) -> Unit,
+    onImportTrainingFile: (ByteArray, String, String) -> Unit = { _, _, _ -> },
     onTestGemini: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val profileData = (businessProfileState as? UiState.Success)?.data
     val knowledgeItems = (knowledgeItemsState as? UiState.Success)?.data.orEmpty()
 
@@ -114,7 +127,24 @@ fun BusinessInfoScreen(
     var contactMethods by remember { mutableStateOf("") }
     var paymentMethods by remember { mutableStateOf("") }
     var returnPolicy by remember { mutableStateOf("") }
+    var purchaseTerms by remember { mutableStateOf("") }
+    var warrantyPolicy by remember { mutableStateOf("") }
+    var fulfillmentDuration by remember { mutableStateOf("") }
     var specialInstructions by remember { mutableStateOf("") }
+
+    val trainingFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val pair = readUriBytes(context, uri) ?: return@rememberLauncherForActivityResult
+            var resolvedName = uri.lastPathSegment ?: "training_doc"
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) resolvedName = cursor.getString(idx) ?: resolvedName
+                }
+            }
+            onImportTrainingFile(pair.first, pair.second, resolvedName)
+        }
+    }
 
     LaunchedEffect(profileData) {
         if (profileData != null) {
@@ -129,6 +159,9 @@ fun BusinessInfoScreen(
             contactMethods = profileData.contactMethods
             paymentMethods = profileData.paymentMethods
             returnPolicy = profileData.returnPolicy
+            purchaseTerms = profileData.purchaseTerms
+            warrantyPolicy = profileData.warrantyPolicy
+            fulfillmentDuration = profileData.fulfillmentDuration
             specialInstructions = profileData.specialInstructions
         }
     }
@@ -178,11 +211,25 @@ fun BusinessInfoScreen(
                 ) {
                     item {
                         FaizCard {
-                            SectionHeader(
-                                title = "الهوية الأساسية للنشاط التجاري",
-                                icon = Icons.Default.Business,
-                                subtitle = "يعتمد Gemini على هذه البيانات للرد بدقة دون اختراع"
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Base64ImagePreview(
+                                    base64Data = profileData?.logoData.orEmpty(),
+                                    contentDescription = "شعار النشاط التجاري",
+                                    size = 52.dp,
+                                    fallbackIcon = Icons.Default.Storefront
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    SectionHeader(
+                                        title = "الهوية الأساسية للنشاط التجاري",
+                                        icon = Icons.Default.Business,
+                                        subtitle = "يعتمد Gemini على هذه البيانات للرد بدقة دون اختراع (الشعار واللون من الإعدادات العامة)"
+                                    )
+                                }
+                            }
                             FaizTextField(
                                 value = ownerName,
                                 onValueChange = { ownerName = it },
@@ -261,6 +308,25 @@ fun BusinessInfoScreen(
                                 minLines = 2
                             )
                             FaizTextField(
+                                value = purchaseTerms,
+                                onValueChange = { purchaseTerms = it },
+                                label = "شروط الشراء والتعاقد",
+                                singleLine = false,
+                                minLines = 2
+                            )
+                            FaizTextField(
+                                value = warrantyPolicy,
+                                onValueChange = { warrantyPolicy = it },
+                                label = "سياسة الضمان العامة",
+                                singleLine = false,
+                                minLines = 2
+                            )
+                            FaizTextField(
+                                value = fulfillmentDuration,
+                                onValueChange = { fulfillmentDuration = it },
+                                label = "مدة تنفيذ الطلبات الافتراضية"
+                            )
+                            FaizTextField(
                                 value = specialInstructions,
                                 onValueChange = { specialInstructions = it },
                                 label = "تعليمات خاصة للمساعد الذكي",
@@ -272,6 +338,7 @@ fun BusinessInfoScreen(
                                 onClick = {
                                     onSaveBusinessProfile(
                                         BusinessProfile(
+                                            id = profileData?.id.orEmpty(),
                                             ownerName = ownerName,
                                             businessName = businessName,
                                             businessDescription = businessDescription,
@@ -283,7 +350,12 @@ fun BusinessInfoScreen(
                                             contactMethods = contactMethods,
                                             paymentMethods = paymentMethods,
                                             returnPolicy = returnPolicy,
-                                            specialInstructions = specialInstructions
+                                            purchaseTerms = purchaseTerms,
+                                            warrantyPolicy = warrantyPolicy,
+                                            fulfillmentDuration = fulfillmentDuration,
+                                            specialInstructions = specialInstructions,
+                                            logoData = profileData?.logoData.orEmpty(),
+                                            themeAccent = profileData?.themeAccent ?: "GOLD"
                                         )
                                     )
                                 },
@@ -330,6 +402,33 @@ fun BusinessInfoScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item {
+                        OutlinedButton(
+                            onClick = {
+                                trainingFileLauncher.launch(
+                                    arrayOf(
+                                        "text/*",
+                                        "application/pdf",
+                                        "application/vnd.ms-excel",
+                                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                        "*/*"
+                                    )
+                                )
+                            },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("import_training_file_button")
+                        ) {
+                            Icon(Icons.Default.UploadFile, contentDescription = null, tint = CyanGlow)
+                            Spacer(Modifier.width(8.dp))
+                            Text("استيراد ملف تدريب (TXT / CSV / PDF / Excel)", color = CyanGlow, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -630,6 +729,26 @@ fun BusinessInfoScreen(
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = TextPrimary
                                         )
+                                        if (aiTestSources.isNotEmpty()) {
+                                            Text(
+                                                text = "المصادر التي اعتمد عليها المساعد:",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = CyanGlow,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                aiTestSources.forEach { src ->
+                                                    StatusPill(
+                                                        label = src,
+                                                        active = true,
+                                                        activeColor = CyanGlow
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

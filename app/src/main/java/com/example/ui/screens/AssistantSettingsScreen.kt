@@ -73,11 +73,14 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+import com.example.data.util.BusinessCommerceUtils
+
 @Composable
 fun AssistantSettingsScreen(
     settingsState: UiState<AssistantSettings?>,
     userEmail: String,
     isBusy: Boolean,
+    businessName: String = "متجرنا",
     onSaveSettings: (AssistantSettings) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -96,6 +99,12 @@ fun AssistantSettingsScreen(
     var humanHandoffEnabled by remember { mutableStateOf(loaded.humanHandoffEnabled) }
     var handoffKeywords by remember { mutableStateOf(loaded.handoffKeywords) }
     var supportArabicDialects by remember { mutableStateOf(loaded.supportArabicDialects) }
+    var negotiationEnabled by remember { mutableStateOf(loaded.negotiationEnabled) }
+    var maxDiscountText by remember { mutableStateOf(loaded.maxDiscountPercent.toString()) }
+    var specialOffersRules by remember { mutableStateOf(loaded.specialOffersRules) }
+    var voiceReplyEnabled by remember { mutableStateOf(loaded.voiceReplyEnabled) }
+    var voiceTranscriptionEnabled by remember { mutableStateOf(loaded.voiceTranscriptionEnabled) }
+    var allowedDialects by remember { mutableStateOf(loaded.allowedDialects) }
 
     LaunchedEffect(loaded) {
         autoReplyEnabled = loaded.autoReplyEnabled
@@ -111,6 +120,12 @@ fun AssistantSettingsScreen(
         humanHandoffEnabled = loaded.humanHandoffEnabled
         handoffKeywords = loaded.handoffKeywords
         supportArabicDialects = loaded.supportArabicDialects
+        negotiationEnabled = loaded.negotiationEnabled
+        maxDiscountText = loaded.maxDiscountPercent.toString()
+        specialOffersRules = loaded.specialOffersRules
+        voiceReplyEnabled = loaded.voiceReplyEnabled
+        voiceTranscriptionEnabled = loaded.voiceTranscriptionEnabled
+        allowedDialects = loaded.allowedDialects
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -187,9 +202,51 @@ fun AssistantSettingsScreen(
                     FaizTextField(
                         value = welcomeMessage,
                         onValueChange = { welcomeMessage = it },
-                        label = "رسالة الترحيب",
+                        label = "رسالة الترحيب (استخدم [اسم النشاط])",
                         singleLine = false,
                         minLines = 2
+                    )
+                    Text(
+                        text = "معاينة الترحيب: ${BusinessCommerceUtils.buildDynamicWelcomeMessage(welcomeMessage, businessName)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmeraldWhatsApp
+                    )
+                    SettingSwitchRow(
+                        title = "تفعيل التفاوض الذكي",
+                        subtitle = "يتفاوض المساعد حتى أقل سعر مسموح دون كشف التكلفة أو الربح",
+                        checked = negotiationEnabled,
+                        onCheckedChange = { negotiationEnabled = it }
+                    )
+                    if (negotiationEnabled) {
+                        FaizTextField(
+                            value = maxDiscountText,
+                            onValueChange = { maxDiscountText = it.filter { ch -> ch.isDigit() } },
+                            label = "الحد الأقصى لنسبة الخصم (%)"
+                        )
+                        FaizTextField(
+                            value = specialOffersRules,
+                            onValueChange = { specialOffersRules = it },
+                            label = "قواعد العروض الخاصة للمساعد",
+                            singleLine = false,
+                            minLines = 2
+                        )
+                    }
+                    SettingSwitchRow(
+                        title = "تفريغ الرسائل الصوتية باللهجات",
+                        subtitle = "تحويل صوت العميل إلى نص والرد عليه تلقائياً",
+                        checked = voiceTranscriptionEnabled,
+                        onCheckedChange = { voiceTranscriptionEnabled = it }
+                    )
+                    SettingSwitchRow(
+                        title = "تشغيل نطق الردود بالصوت",
+                        subtitle = "السماح بسماع ردود المساعد صوتياً داخل المحادثات",
+                        checked = voiceReplyEnabled,
+                        onCheckedChange = { voiceReplyEnabled = it }
+                    )
+                    FaizTextField(
+                        value = allowedDialects,
+                        onValueChange = { allowedDialects = it },
+                        label = "اللهجات واللغات المدعومة"
                     )
                     SettingSwitchRow(
                         title = "تحديد أوقات تشغيل المساعد",
@@ -271,7 +328,13 @@ fun AssistantSettingsScreen(
                                     workEndHour = workEndHour,
                                     humanHandoffEnabled = humanHandoffEnabled,
                                     handoffKeywords = handoffKeywords,
-                                    supportArabicDialects = supportArabicDialects
+                                    supportArabicDialects = supportArabicDialects,
+                                    negotiationEnabled = negotiationEnabled,
+                                    maxDiscountPercent = (maxDiscountText.toIntOrNull() ?: 10).coerceIn(0, 100),
+                                    specialOffersRules = specialOffersRules,
+                                    voiceReplyEnabled = voiceReplyEnabled,
+                                    voiceTranscriptionEnabled = voiceTranscriptionEnabled,
+                                    allowedDialects = allowedDialects
                                 )
                             )
                         },

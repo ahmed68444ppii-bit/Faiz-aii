@@ -22,10 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,12 +60,13 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
-import com.example.ui.theme.CyanGlow
+import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.EmeraldWhatsApp
-import com.example.ui.theme.NavyBorder
-import com.example.ui.theme.NavyCard
-import com.example.ui.theme.NavyDeep
-import com.example.ui.theme.NavyVoid
+import com.example.ui.theme.ObsidianBorder
+import com.example.ui.theme.ObsidianCard
+import com.example.ui.theme.ObsidianDeep
+import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 
@@ -94,7 +96,7 @@ fun AuthScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(NavyVoid, NavyDeep, Color(0xFF0A162B))
+                    colors = listOf(ObsidianVoid, ObsidianDeep, Color(0xFF151209))
                 )
             )
             .systemBarsPadding(),
@@ -109,23 +111,23 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Hero Banner Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, NavyBorder),
-                colors = CardDefaults.cardColors(containerColor = NavyCard)
+                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.45f)),
+                colors = CardDefaults.cardColors(containerColor = ObsidianCard)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(170.dp)
+                        .height(175.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_hero_banner_1797594990479),
                         contentDescription = "خلفية FAIZ AI",
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                        alpha = 0.45f
                     )
                     Box(
                         modifier = Modifier
@@ -133,8 +135,8 @@ fun AuthScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        NavyVoid.copy(alpha = 0.25f),
-                                        NavyCard.copy(alpha = 0.92f)
+                                        ObsidianVoid.copy(alpha = 0.35f),
+                                        ObsidianCard.copy(alpha = 0.94f)
                                     )
                                 )
                             )
@@ -147,15 +149,15 @@ fun AuthScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = CircleShape,
-                                color = CyanGlow.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.6f)),
-                                modifier = Modifier.size(44.dp)
+                                color = RoyalGold.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.75f)),
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AutoAwesome,
                                     contentDescription = "شعار FAIZ AI",
-                                    tint = CyanGlow,
-                                    modifier = Modifier.padding(10.dp)
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.padding(11.dp)
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
@@ -163,13 +165,13 @@ fun AuthScreen(
                                 Text(
                                     text = "FAIZ AI",
                                     style = MaterialTheme.typography.headlineMedium,
-                                    color = TextPrimary,
+                                    color = ChampagneGold,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "نظام مساعد واتساب الذكي للأعمال",
+                                    text = "منصة إدارة الأعمال والمبيعات وخدمة العملاء بالذكاء الاصطناعي",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = CyanGlow
+                                    color = TextPrimary
                                 )
                             }
                         }
@@ -182,28 +184,34 @@ fun AuthScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FeatureBadgeRow(
-                    icon = Icons.Default.ChatBubble,
-                    accent = EmeraldWhatsApp,
-                    title = "ربط WhatsApp Business Cloud API الرسمي",
-                    subtitle = "تحقق مباشر من Meta وإرسال واستقبال رسائل العملاء الحقيقية"
+                    icon = Icons.Default.Storefront,
+                    accent = RoyalGold,
+                    title = "إدارة شاملة لنشاطك التجاري والمنتجات والاشتراكات",
+                    subtitle = "تخصيص كامل للاسم والشعار والأسعار والموردين وحساب الأرباح التلقائي"
                 )
                 FeatureBadgeRow(
                     icon = Icons.Default.AutoAwesome,
-                    accent = CyanGlow,
-                    title = "ذكاء Gemini 4 لفهم الفصحى واللهجات",
-                    subtitle = "يرد بناءً على معلومات عملك فقط دون اختراع أسعار أو وعود"
+                    accent = ChampagneGold,
+                    title = "مساعد Gemini الذكي والتفاوض وقراءة الصوتيات",
+                    subtitle = "يفهم الفصحى واللهجات العربية والرسائل الصوتية ويتفاوض ضمن حدودك فقط"
                 )
                 FeatureBadgeRow(
-                    icon = Icons.Default.CloudDone,
+                    icon = Icons.Default.ReceiptLong,
                     accent = EmeraldWhatsApp,
-                    title = "تشغيل سحابي 24/7 وعزل كامل للبيانات",
-                    subtitle = "حماية Firestore لكل حساب وإدارة متكاملة من الجوال"
+                    title = "تحليل الإيصالات بالذكاء الاصطناعي ومنع التكرار",
+                    subtitle = "مطابقة المبلغ والمرجع وتنبيهات رنين فورية عند وصول إيصال دفع"
+                )
+                FeatureBadgeRow(
+                    icon = Icons.Default.NotificationsActive,
+                    accent = RoyalGold,
+                    title = "ربط واتساب المتكامل وحساب مستقل محمي",
+                    subtitle = "بيانات كل صاحب نشاط معزولة بالكامل في Firestore مع صلاحيات الموظفين"
                 )
                 FeatureBadgeRow(
                     icon = Icons.Default.Security,
-                    accent = CyanGlow,
-                    title = "حماية وأمان بمستوى المؤسسات",
-                    subtitle = "مصادقة Google آمنة مع عزل تام لمحادثات وبيانات العملاء"
+                    accent = EmeraldWhatsApp,
+                    title = "مصادقة Google آمنة ونسخ احتياطي كامل",
+                    subtitle = "تصدير واستيراد البيانات بصيغ CSV و Excel و JSON في أي وقت"
                 )
             }
 
@@ -242,15 +250,15 @@ fun AuthScreen(
                         scope = scope,
                         onAuthCancelled = {
                             isLoading = false
-                            errorMessage = "لم يكتمل تسجيل الدخول عبر Google. إذا اخترت حساباً ثم لم يفتح، فتأكد من اتصال الإنترنت/الـ VPN ومن تطابق توقيع نسخة التطبيق (DEBUG_KEYSTORE_BASE64)."
+                            errorMessage = "لم يكتمل تسجيل الدخول عبر Google. تأكد من اتصال الإنترنت وحاول مرة أخرى."
                         }
                     )
                 },
                 enabled = !isLoading,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CyanGlow,
-                    contentColor = NavyVoid
+                    containerColor = RoyalGold,
+                    contentColor = ObsidianVoid
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -260,7 +268,7 @@ fun AuthScreen(
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(22.dp),
-                        color = NavyVoid,
+                        color = ObsidianVoid,
                         strokeWidth = 2.5.dp
                     )
                 } else {
@@ -279,7 +287,7 @@ fun AuthScreen(
             }
 
             Text(
-                text = "بيانات عملك ومفاتيحك معزولة ومحمية بحسابك الخاص في Cloud Firestore.",
+                text = "حساب مستقل وآمن لكل صاحب نشاط تجاري — بياناتك معزولة ومشفرة بالكامل.",
                 style = MaterialTheme.typography.labelMedium,
                 color = TextMuted,
                 textAlign = TextAlign.Center
@@ -297,8 +305,8 @@ private fun FeatureBadgeRow(
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = NavyCard.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, NavyBorder),
+        color = ObsidianCard.copy(alpha = 0.9f),
+        border = BorderStroke(1.dp, ObsidianBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

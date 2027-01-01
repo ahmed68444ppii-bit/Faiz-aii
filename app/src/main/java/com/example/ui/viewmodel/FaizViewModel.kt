@@ -22,14 +22,22 @@ import com.example.data.model.LinkedDeviceStatus
 import com.example.data.model.LogEventType
 import com.example.data.model.LogStatus
 import com.example.data.model.MessageDirection
+import com.example.data.model.OrderItemType
+import com.example.data.model.OrderRecord
+import com.example.data.model.OrderStatus
+import com.example.data.model.PaymentMethodConfig
 import com.example.data.model.SenderType
+import com.example.data.model.ServiceItem
+import com.example.data.model.SubscriptionPlan
 import com.example.data.model.UiState
 import com.example.data.model.WhatsAppConfig
 import com.example.data.model.WhatsAppConnectionMode
 import com.example.data.model.WorkspaceProfile
 import com.example.data.network.WhatsAppCloudClient
 import com.example.data.network.WhatsAppSendResult
+import com.example.data.repository.CommerceRepository
 import com.example.data.repository.FaizRepository
+import com.example.data.util.BusinessCommerceUtils
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -60,7 +68,8 @@ class FaizViewModel(
     private val aiEngine: FaizAiEngine,
     val currentUserId: String,
     initialDisplayName: String,
-    initialEmail: String
+    initialEmail: String,
+    private val commerceRepository: CommerceRepository? = null
 ) : ViewModel() {
 
     private fun <T> Flow<T>.toUiStateFlow(initial: UiState<T> = UiState.Loading): StateFlow<UiState<T>> =
@@ -113,11 +122,28 @@ class FaizViewModel(
     private val _aiTestState = MutableStateFlow<UiState<String>>(UiState.Success(""))
     val aiTestState: StateFlow<UiState<String>> = _aiTestState.asStateFlow()
 
+    private val _aiTestSources = MutableStateFlow<List<String>>(emptyList())
+    val aiTestSources: StateFlow<List<String>> = _aiTestSources.asStateFlow()
+
     private val _streamingDraft = MutableStateFlow("")
     val streamingDraft: StateFlow<String> = _streamingDraft.asStateFlow()
 
     private val _backendHealthStatus = MutableStateFlow<String?>(null)
     val backendHealthStatus: StateFlow<String?> = _backendHealthStatus.asStateFlow()
+
+    fun saveBusinessBranding(
+        businessName: String,
+        logoData: String,
+        themeAccent: String
+    ) {
+        val currentProfile = (businessProfileState.value as? UiState.Success)?.data ?: BusinessProfile()
+        val updated = currentProfile.copy(
+            businessName = businessName.ifBlank { currentProfile.businessName.ifBlank { "FAIZ AI" } },
+            logoData = logoData,
+            themeAccent = themeAccent
+        )
+        saveBusinessProfile(updated)
+    }
 
     init {
         viewModelScope.launch {
@@ -208,13 +234,19 @@ class FaizViewModel(
         }
     }
 
-    fun testGeminiWithBusinessInfo(question: String) {
+    fun testGeminiWithBusinessInfo(
+        question: String,
+        services: List<ServiceItem> = emptyList(),
+        subscriptions: List<SubscriptionPlan> = emptyList(),
+        paymentMethods: List<PaymentMethodConfig> = emptyList()
+    ) {
         if (question.isBlank()) {
             _banner.value = ActionBanner("يرجى كتابة سؤال العميل أولاً لاختبار Gemini", isError = true)
             return
         }
         viewModelScope.launch {
             _aiTestState.value = UiState.Loading
+            _aiTestSources.value = emptyList()
             try {
                 val businessProfile = (businessProfileState.value as? UiState.Success)?.data
                 val knowledge = (knowledgeItemsState.value as? UiState.Success)?.data.orEmpty()
@@ -226,11 +258,22 @@ class FaizViewModel(
                     knowledgeItems = knowledge,
                     settings = settings,
                     customerName = "عميل تجريبي",
+                    services = services,
+                    subscriptions = subscriptions,
+                    paymentMethods = paymentMethods,
                     onStreamingChunk = { partial ->
                         _aiTestState.value = UiState.Success(partial)
                     }
                 )
-                val suffix = if (result.shouldHandoffToHuman) "\n\n[ملاحظة النظام: تم اكتشاف حاجة لتحويل المحادثة إلى موظف بشري]" else ""
+                val suffix = buildString {
+                    if (result.shouldHandoffToHuman) {
+                        append("\n\n[ملاحظة النظام: تم اكتشاف حاجة لتحويل المحادثة إلى موظف بشري]")
+                    }
+                    result.orderIntent?.let { intent ->
+                        append("\n[تم اكتشاف نية شراء: ${intent.serviceName} بسعر ${intent.agreedPrice}]")
+                    }
+                }
+                _aiTestSources.value = result.matchedSources
                 _aiTestState.value = UiState.Success(result.replyText + suffix)
                 repository.logActivity(
                     userId = currentUserId,
@@ -590,7 +633,11 @@ class FaizViewModel(
         displayName: String,
         incomingText: String,
         history: List<ChatMessage>,
-        sendReplyViaWhatsApp: Boolean
+        sendReplyViaWhatsApp: Boolean,
+        services: List<ServiceItem> = emptyList(),
+        subscriptions: List<SubscriptionPlan> = emptyList(),
+        paymentMethods: List<PaymentMethodConfig> = emptyList(),
+        customerOrders: List<OrderRecord> = emptyList()
     ) {
         if (phoneNumber.isBlank() || incomingText.isBlank()) {
             _banner.value = ActionBanner("يرجى إدخال رقم العميل ونص الرسالة", isError = true)
@@ -673,8 +720,25 @@ class FaizViewModel(
                     knowledgeItems = knowledge,
                     settings = settings,
                     customerName = displayName.ifBlank { phoneNumber },
+                    services = services,
+                    subscriptions = subscriptions,
+                    paymentMethods = paymentMethods,
+                    customerOrders = customerOrders,
                     onStreamingChunk = { chunk -> _streamingDraft.value = chunk }
                 )
+
+                aiOutput.orderIntent?.let { intent ->
+                    persistOrderIntentIfRepoAvailable(
+                        customerId = customerId,
+                        customerName = displayName.ifBlank { phoneNumber },
+                        phoneNumber = phoneNumber,
+                        serviceName = intent.serviceName,
+                        agreedPrice = intent.agreedPrice,
+                        paymentMethodName = intent.paymentMethodName,
+                        services = services,
+                        subscriptions = subscriptions
+                    )
+                }
 
                 if (aiOutput.complaintDetected && !complaintLogged) {
                     repository.createComplaint(
@@ -732,6 +796,8 @@ class FaizViewModel(
                 _banner.value = when {
                     deliveryStatus == DeliveryStatus.FAILED ->
                         ActionBanner("تم توليد الرد وحفظه، لكن فشل الإرسال لواتساب: $sendErr", isError = true)
+                    aiOutput.orderIntent != null ->
+                        ActionBanner("تم توليد رد Gemini وتسجيل طلب جديد بانتظار الدفع")
                     complaintLogged ->
                         ActionBanner("تم تسجيل شكوى العميل تلقائياً في تبويب الشكاوى وتوليد رد Gemini")
                     else ->
@@ -749,6 +815,156 @@ class FaizViewModel(
                 _isBusy.value = false
             }
         }
+    }
+
+    fun transcribeVoiceAndSimulateReply(
+        audioBytes: ByteArray,
+        mimeType: String,
+        phoneNumber: String,
+        displayName: String,
+        history: List<ChatMessage>,
+        sendReplyViaWhatsApp: Boolean,
+        services: List<ServiceItem> = emptyList(),
+        subscriptions: List<SubscriptionPlan> = emptyList(),
+        paymentMethods: List<PaymentMethodConfig> = emptyList()
+    ) {
+        if (phoneNumber.isBlank()) {
+            _banner.value = ActionBanner("اختر محادثة أو أدخل رقم العميل أولاً", isError = true)
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val businessProfile = (businessProfileState.value as? UiState.Success)?.data
+                val knowledge = (knowledgeItemsState.value as? UiState.Success)?.data.orEmpty()
+                val settings = (assistantSettingsState.value as? UiState.Success)?.data ?: AssistantSettings()
+
+                val voiceRes = aiEngine.transcribeVoiceAndReply(
+                    audioBytes = audioBytes,
+                    mimeType = mimeType,
+                    history = history,
+                    businessProfile = businessProfile,
+                    knowledgeItems = knowledge,
+                    settings = settings,
+                    customerName = displayName.ifBlank { phoneNumber },
+                    services = services,
+                    subscriptions = subscriptions,
+                    paymentMethods = paymentMethods
+                )
+
+                val customerRes = repository.recordMessageAndCustomer(
+                    userId = currentUserId,
+                    phoneNumber = phoneNumber,
+                    displayName = displayName,
+                    text = "🎤 رسالة صوتية: ${voiceRes.transcript}",
+                    direction = MessageDirection.INCOMING,
+                    senderType = SenderType.CUSTOMER,
+                    deliveryStatus = DeliveryStatus.RECEIVED
+                )
+                val customerId = customerRes.getOrNull().orEmpty()
+
+                var deliveryStatus = DeliveryStatus.SENT
+                var wamid = ""
+                var sendErr = ""
+                val config = (whatsAppConfigState.value as? UiState.Success)?.data
+                if (sendReplyViaWhatsApp && config?.isAnyCloudConnected() == true) {
+                    val waRes = dispatchCloudWhatsAppMessage(config, phoneNumber, voiceRes.replyOutput.replyText)
+                    if (waRes.success) wamid = waRes.messageId else {
+                        deliveryStatus = DeliveryStatus.FAILED
+                        sendErr = waRes.errorMessage
+                    }
+                }
+
+                repository.recordMessageAndCustomer(
+                    userId = currentUserId,
+                    phoneNumber = phoneNumber,
+                    displayName = displayName,
+                    text = voiceRes.replyOutput.replyText,
+                    direction = MessageDirection.OUTGOING,
+                    senderType = SenderType.AI,
+                    deliveryStatus = deliveryStatus,
+                    whatsappMessageId = wamid,
+                    errorMessage = sendErr,
+                    needsHuman = voiceRes.replyOutput.shouldHandoffToHuman
+                )
+
+                voiceRes.replyOutput.orderIntent?.let { intent ->
+                    if (customerId.isNotBlank()) {
+                        persistOrderIntentIfRepoAvailable(
+                            customerId = customerId,
+                            customerName = displayName.ifBlank { phoneNumber },
+                            phoneNumber = phoneNumber,
+                            serviceName = intent.serviceName,
+                            agreedPrice = intent.agreedPrice,
+                            paymentMethodName = intent.paymentMethodName,
+                            services = services,
+                            subscriptions = subscriptions
+                        )
+                    }
+                }
+
+                repository.logActivity(
+                    userId = currentUserId,
+                    eventType = LogEventType.VOICE,
+                    title = "تحويل رسالة صوتية والرد الذكي",
+                    details = voiceRes.transcript.take(120),
+                    status = LogStatus.SUCCESS
+                )
+                _banner.value = ActionBanner("تم تفريغ الصوت وتوليد الرد الذكي بنجاح")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _banner.value = ActionBanner(e.localizedMessage ?: "تعذر معالجة الرسالة الصوتية", true)
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    private suspend fun persistOrderIntentIfRepoAvailable(
+        customerId: String,
+        customerName: String,
+        phoneNumber: String,
+        serviceName: String,
+        agreedPrice: Double,
+        paymentMethodName: String,
+        services: List<ServiceItem>,
+        subscriptions: List<SubscriptionPlan>
+    ) {
+        val cRepo = commerceRepository ?: return
+        val srv = services.firstOrNull {
+            it.name.contains(serviceName, ignoreCase = true) || serviceName.contains(it.name, ignoreCase = true)
+        }
+        val sub = if (srv == null) subscriptions.firstOrNull {
+            it.name.contains(serviceName, ignoreCase = true) || serviceName.contains(it.name, ignoreCase = true)
+        } else null
+        val buyPrice = srv?.buyPrice ?: sub?.buyPrice ?: 0.0
+        val sellPrice = srv?.sellPrice ?: sub?.sellPrice ?: agreedPrice
+        val minAllowed = srv?.minAllowedPrice ?: sub?.minAllowedPrice ?: sellPrice
+        val clampedPrice = if (agreedPrice > 0) {
+            BusinessCommerceUtils.clampNegotiatedPrice(agreedPrice, maxOf(sellPrice, agreedPrice), minAllowed)
+        } else sellPrice
+        cRepo.saveOrder(
+            currentUserId,
+            OrderRecord(
+                orderNumber = BusinessCommerceUtils.generateOrderNumber(),
+                customerId = customerId,
+                customerName = customerName,
+                customerPhone = phoneNumber,
+                itemType = if (sub != null) OrderItemType.SUBSCRIPTION.name else OrderItemType.SERVICE.name,
+                itemId = srv?.id ?: sub?.id.orEmpty(),
+                serviceName = srv?.name ?: sub?.name ?: serviceName,
+                buyPrice = buyPrice,
+                finalSellPrice = clampedPrice,
+                profit = BusinessCommerceUtils.calculateProfit(buyPrice, clampedPrice),
+                negotiatedDiscountApplied = (sellPrice - clampedPrice).coerceAtLeast(0.0),
+                paymentMethodName = paymentMethodName,
+                supplierId = srv?.supplierId.orEmpty(),
+                supplierName = srv?.supplierName ?: sub?.supplierInfo.orEmpty(),
+                status = OrderStatus.AWAITING_PAYMENT.name,
+                staffNotes = "تم إنشاء الطلب تلقائياً بواسطة المساعد الذكي"
+            )
+        )
     }
 
     fun toggleCustomerAiPaused(customer: Customer) {

@@ -196,11 +196,24 @@ fun CustomersScreen(
                             )
                         }
 
-                        Text(
-                            text = "عدد الرسائل: ${customer.messageCount} • ردود AI: ${customer.autoReplyCount}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "الرسائل: ${customer.messageCount} • الطلبات: ${customer.totalOrdersCount} • الإنفاق: ${com.example.ui.components.formatCurrency(customer.totalSpent)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatusPill(
+                                label = customer.tierEnum().arabicLabel,
+                                active = customer.totalOrdersCount > 0,
+                                activeColor = MaterialTheme.colorScheme.primary,
+                                inactiveColor = TextMuted
+                            )
+                        }
 
                         if (customer.adminNotes.isNotBlank()) {
                             Surface(

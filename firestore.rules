@@ -37,6 +37,18 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
+    function isOptionalBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptionalNonNegNumber(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isOptionalNonNegInt(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0);
+    }
+
     // 1. WorkspaceProfile validation
     function isValidWorkspaceProfile(data, userId) {
       return data.userId is string &&
@@ -51,7 +63,13 @@ service cloud.firestore {
              isOptionalString(data, 'ownerName', 120) &&
              isOptionalString(data, 'email', 160) &&
              isOptionalString(data, 'whatsappDisplayPhone', 40) &&
-             isOptionalString(data, 'whatsappVerifiedName', 120);
+             isOptionalString(data, 'whatsappVerifiedName', 120) &&
+             (!('themeAccent' in data) || data.themeAccent in ['GOLD', 'EMERALD', 'CYAN', 'ROYAL_PURPLE']) &&
+             isOptionalString(data, 'businessDisplayName', 160) &&
+             isOptionalString(data, 'businessLogoData', 450000) &&
+             isOptionalNonNegInt(data, 'totalOrders') &&
+             (!('totalSales' in data) || data.totalSales is number) &&
+             (!('totalProfit' in data) || data.totalProfit is number);
     }
 
     // 2. BusinessProfile validation
@@ -68,7 +86,12 @@ service cloud.firestore {
              isOptionalString(data, 'contactMethods', 1000) &&
              isOptionalString(data, 'paymentMethods', 1000) &&
              isOptionalString(data, 'returnPolicy', 2000) &&
-             isOptionalString(data, 'specialInstructions', 4000);
+             isOptionalString(data, 'purchaseTerms', 2000) &&
+             isOptionalString(data, 'warrantyPolicy', 2000) &&
+             isOptionalString(data, 'fulfillmentDuration', 500) &&
+             isOptionalString(data, 'specialInstructions', 4000) &&
+             isOptionalString(data, 'logoData', 450000) &&
+             (!('themeAccent' in data) || data.themeAccent in ['GOLD', 'EMERALD', 'CYAN', 'ROYAL_PURPLE']);
     }
 
     // 3. KnowledgeItem validation
@@ -117,11 +140,17 @@ service cloud.firestore {
              isOptionalString(data, 'welcomeMessage', 1000) &&
              isOptionalString(data, 'outOfHoursMessage', 1000) &&
              isOptionalString(data, 'excludedNumbers', 2000) &&
-             (!('workingHoursEnabled' in data) || data.workingHoursEnabled is bool) &&
+             isOptionalBool(data, 'workingHoursEnabled') &&
              isOptionalString(data, 'workStartHour', 10) &&
              isOptionalString(data, 'workEndHour', 10) &&
              isOptionalString(data, 'handoffKeywords', 500) &&
-             (!('supportArabicDialects' in data) || data.supportArabicDialects is bool);
+             isOptionalBool(data, 'supportArabicDialects') &&
+             isOptionalBool(data, 'negotiationEnabled') &&
+             (!('maxDiscountPercent' in data) || (data.maxDiscountPercent is int && data.maxDiscountPercent >= 0 && data.maxDiscountPercent <= 100)) &&
+             isOptionalString(data, 'specialOffersRules', 2000) &&
+             isOptionalBool(data, 'voiceReplyEnabled') &&
+             isOptionalBool(data, 'voiceTranscriptionEnabled') &&
+             isOptionalString(data, 'allowedDialects', 500);
     }
 
     // 6. Customer validation
@@ -137,6 +166,10 @@ service cloud.firestore {
              data.needsHuman is bool &&
              data.messageCount is int && data.messageCount >= 0 &&
              data.autoReplyCount is int && data.autoReplyCount >= 0 &&
+             (!('tier' in data) || data.tier in ['NEW', 'REGULAR', 'VIP', 'PROSPECT', 'FLAGGED']) &&
+             isOptionalNonNegInt(data, 'totalOrdersCount') &&
+             isOptionalNonNegNumber(data, 'totalSpent') &&
+             isOptionalString(data, 'activeOrderId', 128) &&
              isOptionalString(data, 'adminNotes', 2000) &&
              isOptionalString(data, 'lastMessage', 2000) &&
              (!('lastSenderType' in data) || (data.lastSenderType in ['CUSTOMER', 'AI', 'ADMIN'])) &&
@@ -161,7 +194,7 @@ service cloud.firestore {
 
     // 8. ActivityLog validation
     function isValidActivityLog(data) {
-      return data.eventType in ['WHATSAPP_CONNECT', 'WHATSAPP_SEND', 'AI_REPLY', 'HANDOFF', 'COMPLAINT', 'SYSTEM', 'ERROR'] &&
+      return data.eventType in ['WHATSAPP_CONNECT', 'WHATSAPP_SEND', 'AI_REPLY', 'HANDOFF', 'COMPLAINT', 'ORDER', 'RECEIPT', 'PAYMENT', 'ALERT', 'BACKUP', 'TRAINING', 'VOICE', 'SYSTEM', 'ERROR'] &&
              data.title is string &&
              data.title.size() >= 1 &&
              data.title.size() <= 160 &&
@@ -193,6 +226,141 @@ service cloud.firestore {
              isOptionalString(data, 'resolutionNote', 2000);
     }
 
+    // 10. ServiceItem validation
+    function isValidServiceItem(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+             data.buyPrice is number && data.buyPrice >= 0 &&
+             data.sellPrice is number && data.sellPrice >= 0 &&
+             data.minAllowedPrice is number && data.minAllowedPrice >= 0 &&
+             data.available is bool &&
+             isOptionalNonNegNumber(data, 'profit') &&
+             isOptionalString(data, 'description', 2000) &&
+             isOptionalString(data, 'imageData', 450000) &&
+             isOptionalString(data, 'executionTime', 200) &&
+             isOptionalString(data, 'warrantyDuration', 200) &&
+             isOptionalString(data, 'warrantyTerms', 1000) &&
+             isOptionalNonNegInt(data, 'stockQty') &&
+             isOptionalString(data, 'supplierId', 128) &&
+             isOptionalString(data, 'supplierName', 160) &&
+             isOptionalString(data, 'requiredInfo', 1000) &&
+             isOptionalString(data, 'notes', 1000);
+    }
+
+    // 11. SubscriptionPlan validation
+    function isValidSubscriptionPlan(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+             data.company is string && data.company.size() >= 1 && data.company.size() <= 120 &&
+             data.planType is string && data.planType.size() >= 1 && data.planType.size() <= 120 &&
+             data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 120 &&
+             data.buyPrice is number && data.buyPrice >= 0 &&
+             data.sellPrice is number && data.sellPrice >= 0 &&
+             data.minAllowedPrice is number && data.minAllowedPrice >= 0 &&
+             data.available is bool &&
+             isOptionalString(data, 'features', 2000) &&
+             isOptionalString(data, 'deliveryMethod', 500) &&
+             isOptionalString(data, 'activationTime', 200) &&
+             isOptionalString(data, 'warrantyDuration', 200) &&
+             isOptionalString(data, 'warrantyTerms', 1000) &&
+             isOptionalString(data, 'supplierInfo', 500) &&
+             isOptionalString(data, 'notes', 1000);
+    }
+
+    // 12. PaymentMethodConfig validation
+    function isValidPaymentMethod(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.methodType in ['ONECASH', 'JEEB', 'BANK_TRANSFER', 'WALLET', 'OTHER'] &&
+             data.accountNumber is string && data.accountNumber.size() >= 1 && data.accountNumber.size() <= 120 &&
+             data.beneficiaryName is string && data.beneficiaryName.size() >= 1 && data.beneficiaryName.size() <= 160 &&
+             data.enabled is bool &&
+             isOptionalString(data, 'instructions', 1500) &&
+             isOptionalString(data, 'qrImageData', 450000);
+    }
+
+    // 13. Supplier validation
+    function isValidSupplier(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+             data.active is bool &&
+             data.totalOrders is int && data.totalOrders >= 0 &&
+             isOptionalString(data, 'contactInfo', 500) &&
+             isOptionalString(data, 'servicesSummary', 1000) &&
+             isOptionalString(data, 'defaultBuyPriceInfo', 500) &&
+             isOptionalString(data, 'executionTime', 200) &&
+             isOptionalString(data, 'warrantySummary', 500) &&
+             isOptionalString(data, 'notes', 1000);
+    }
+
+    // 14. OrderRecord validation
+    function isValidOrderRecord(data) {
+      return data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 64 &&
+             data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+             data.customerPhone is string && data.customerPhone.size() >= 3 && data.customerPhone.size() <= 32 &&
+             data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 200 &&
+             data.buyPrice is number && data.buyPrice >= 0 &&
+             data.finalSellPrice is number && data.finalSellPrice >= 0 &&
+             data.profit is number &&
+             data.status in ['NEW', 'AWAITING_PAYMENT', 'RECEIPT_RECEIVED', 'AWAITING_VERIFICATION', 'PAYMENT_CONFIRMED', 'IN_PROGRESS', 'AWAITING_DELIVERY', 'DELIVERED', 'CANCELLED'] &&
+             (!('itemType' in data) || data.itemType in ['SERVICE', 'SUBSCRIPTION', 'CUSTOM']) &&
+             isOptionalString(data, 'itemId', 128) &&
+             isOptionalNonNegNumber(data, 'negotiatedDiscountApplied') &&
+             isOptionalString(data, 'paymentMethodName', 120) &&
+             isOptionalString(data, 'receiptId', 128) &&
+             isOptionalString(data, 'receiptUrl', 450000) &&
+             isOptionalString(data, 'supplierId', 128) &&
+             isOptionalString(data, 'supplierName', 160) &&
+             isOptionalString(data, 'staffNotes', 2000);
+    }
+
+    // 15. PaymentReceipt validation
+    function isValidPaymentReceipt(data) {
+      return data.orderNumber is string && data.orderNumber.size() <= 64 &&
+             data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+             data.customerPhone is string && data.customerPhone.size() >= 3 && data.customerPhone.size() <= 32 &&
+             data.amount is number && data.amount >= 0 &&
+             data.duplicateFlag is bool &&
+             data.verificationStatus in ['PENDING', 'VERIFIED', 'REJECTED', 'DUPLICATE'] &&
+             isOptionalString(data, 'orderId', 128) &&
+             isOptionalNonNegNumber(data, 'expectedAmount') &&
+             isOptionalString(data, 'transactionRef', 120) &&
+             isOptionalString(data, 'txDate', 80) &&
+             isOptionalString(data, 'beneficiaryName', 160) &&
+             isOptionalString(data, 'paymentMethodName', 120) &&
+             isOptionalString(data, 'imageData', 550000) &&
+             isOptionalString(data, 'imageHash', 128) &&
+             isOptionalString(data, 'aiAnalysisNotes', 2000) &&
+             isOptionalString(data, 'verifiedBy', 120);
+    }
+
+    // 16. StaffMember validation
+    function isValidStaffMember(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 100 &&
+             data.active is bool &&
+             isOptionalString(data, 'email', 160) &&
+             isOptionalString(data, 'phone', 32) &&
+             isOptionalBool(data, 'canViewOrders') &&
+             isOptionalBool(data, 'canReplyCustomers') &&
+             isOptionalBool(data, 'canConfirmPayment') &&
+             isOptionalBool(data, 'canDeliverOrders') &&
+             isOptionalBool(data, 'canManageServices') &&
+             isOptionalBool(data, 'canEditPrices') &&
+             isOptionalBool(data, 'canViewProfits') &&
+             isOptionalBool(data, 'canManageSettings');
+    }
+
+    // 17. AlertConfig validation
+    function isValidAlertConfig(data) {
+      return data.enabled is bool &&
+             data.volumePercent is int && data.volumePercent >= 0 && data.volumePercent <= 100 &&
+             data.ringDurationSec is int && data.ringDurationSec >= 5 && data.ringDurationSec <= 600 &&
+             data.pauseDurationSec is int && data.pauseDurationSec >= 0 && data.pauseDurationSec <= 600 &&
+             data.repeatCount is int && data.repeatCount >= 1 && data.repeatCount <= 20 &&
+             data.vibrationEnabled is bool &&
+             (!('ringtoneName' in data) || data.ringtoneName in ['ALARM', 'RINGTONE', 'NOTIFICATION', 'CUSTOM_LOUD']);
+    }
+
     // User Workspace Root
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -201,7 +369,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().keys().hasAll(['userId', 'assistantActive', 'whatsappConnected', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'ownerName', 'email', 'assistantActive', 'whatsappConnected', 'whatsappDisplayPhone', 'whatsappVerifiedName', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'ownerName', 'email', 'assistantActive', 'whatsappConnected', 'whatsappDisplayPhone', 'whatsappVerifiedName', 'themeAccent', 'businessDisplayName', 'businessLogoData', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'totalOrders', 'totalSales', 'totalProfit', 'createdAt', 'updatedAt']) &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt) &&
                        isValidWorkspaceProfile(incoming(), userId);
@@ -212,7 +380,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        isValidTimestamp(incoming().updatedAt) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'email', 'assistantActive', 'whatsappConnected', 'whatsappDisplayPhone', 'whatsappVerifiedName', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'email', 'assistantActive', 'whatsappConnected', 'whatsappDisplayPhone', 'whatsappVerifiedName', 'themeAccent', 'businessDisplayName', 'businessLogoData', 'totalCustomers', 'totalMessagesReceived', 'totalAutoReplies', 'activeConversations', 'totalOrders', 'totalSales', 'totalProfit', 'updatedAt']);
 
       allow delete: if false;
 
@@ -224,7 +392,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          docId == 'main' &&
                          incoming().keys().hasAll(['businessName', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['ownerName', 'businessName', 'businessDescription', 'servicesSummary', 'pricingSummary', 'offersSummary', 'workingHours', 'location', 'contactMethods', 'paymentMethods', 'returnPolicy', 'specialInstructions', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerName', 'businessName', 'businessDescription', 'servicesSummary', 'pricingSummary', 'offersSummary', 'workingHours', 'location', 'contactMethods', 'paymentMethods', 'returnPolicy', 'purchaseTerms', 'warrantyPolicy', 'fulfillmentDuration', 'specialInstructions', 'logoData', 'themeAccent', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidBusinessProfile(incoming());
@@ -234,12 +402,12 @@ service cloud.firestore {
                          isValidBusinessProfile(incoming()) &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'businessName', 'businessDescription', 'servicesSummary', 'pricingSummary', 'offersSummary', 'workingHours', 'location', 'contactMethods', 'paymentMethods', 'returnPolicy', 'specialInstructions', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'businessName', 'businessDescription', 'servicesSummary', 'pricingSummary', 'offersSummary', 'workingHours', 'location', 'contactMethods', 'paymentMethods', 'returnPolicy', 'purchaseTerms', 'warrantyPolicy', 'fulfillmentDuration', 'specialInstructions', 'logoData', 'themeAccent', 'updatedAt']);
 
         allow delete: if false;
       }
 
-      // Knowledge Items / FAQs
+      // Knowledge Items / FAQs / Training
       match /knowledgeItems/{itemId} {
         allow get: if isOwner(userId) && isValidId(itemId);
         allow list: if isOwner(userId);
@@ -293,7 +461,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          docId == 'main' &&
                          incoming().keys().hasAll(['autoReplyEnabled', 'replyStyle', 'replyLength', 'humanHandoffEnabled', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['autoReplyEnabled', 'replyStyle', 'personaName', 'replyLength', 'welcomeMessage', 'outOfHoursMessage', 'excludedNumbers', 'workingHoursEnabled', 'workStartHour', 'workEndHour', 'humanHandoffEnabled', 'handoffKeywords', 'supportArabicDialects', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['autoReplyEnabled', 'replyStyle', 'personaName', 'replyLength', 'welcomeMessage', 'outOfHoursMessage', 'excludedNumbers', 'workingHoursEnabled', 'workStartHour', 'workEndHour', 'humanHandoffEnabled', 'handoffKeywords', 'supportArabicDialects', 'negotiationEnabled', 'maxDiscountPercent', 'specialOffersRules', 'voiceReplyEnabled', 'voiceTranscriptionEnabled', 'allowedDialects', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidAssistantSettings(incoming());
@@ -303,7 +471,7 @@ service cloud.firestore {
                          isValidAssistantSettings(incoming()) &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['autoReplyEnabled', 'replyStyle', 'personaName', 'replyLength', 'welcomeMessage', 'outOfHoursMessage', 'excludedNumbers', 'workingHoursEnabled', 'workStartHour', 'workEndHour', 'humanHandoffEnabled', 'handoffKeywords', 'supportArabicDialects', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['autoReplyEnabled', 'replyStyle', 'personaName', 'replyLength', 'welcomeMessage', 'outOfHoursMessage', 'excludedNumbers', 'workingHoursEnabled', 'workStartHour', 'workEndHour', 'humanHandoffEnabled', 'handoffKeywords', 'supportArabicDialects', 'negotiationEnabled', 'maxDiscountPercent', 'specialOffersRules', 'voiceReplyEnabled', 'voiceTranscriptionEnabled', 'allowedDialects', 'updatedAt']);
 
         allow delete: if false;
       }
@@ -316,7 +484,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(customerId) &&
                          incoming().keys().hasAll(['phoneNumber', 'displayName', 'status', 'aiPaused', 'needsHuman', 'messageCount', 'autoReplyCount', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['phoneNumber', 'displayName', 'status', 'aiPaused', 'needsHuman', 'adminNotes', 'lastMessage', 'lastSenderType', 'messageCount', 'autoReplyCount', 'firstContactAt', 'lastContactAt', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['phoneNumber', 'displayName', 'status', 'tier', 'aiPaused', 'needsHuman', 'adminNotes', 'lastMessage', 'lastSenderType', 'messageCount', 'autoReplyCount', 'totalOrdersCount', 'totalSpent', 'activeOrderId', 'firstContactAt', 'lastContactAt', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) &&
                          isValidTimestamp(incoming().updatedAt) &&
                          isValidCustomer(incoming());
@@ -326,7 +494,7 @@ service cloud.firestore {
                          isValidCustomer(incoming()) &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'status', 'aiPaused', 'needsHuman', 'adminNotes', 'lastMessage', 'lastSenderType', 'messageCount', 'autoReplyCount', 'lastContactAt', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'status', 'tier', 'aiPaused', 'needsHuman', 'adminNotes', 'lastMessage', 'lastSenderType', 'messageCount', 'autoReplyCount', 'totalOrdersCount', 'totalSpent', 'activeOrderId', 'lastContactAt', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(customerId);
 
@@ -385,6 +553,190 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'category', 'resolutionNote', 'subject', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(complaintId);
+      }
+
+      // Products & Services Catalog
+      match /services/{serviceId} {
+        allow get: if isOwner(userId) && isValidId(serviceId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(serviceId) &&
+                         incoming().keys().hasAll(['name', 'category', 'buyPrice', 'sellPrice', 'minAllowedPrice', 'available', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'category', 'description', 'imageData', 'buyPrice', 'sellPrice', 'minAllowedPrice', 'profit', 'executionTime', 'warrantyDuration', 'warrantyTerms', 'stockQty', 'available', 'supplierId', 'supplierName', 'requiredInfo', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidServiceItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(serviceId) &&
+                         isValidServiceItem(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'imageData', 'buyPrice', 'sellPrice', 'minAllowedPrice', 'profit', 'executionTime', 'warrantyDuration', 'warrantyTerms', 'stockQty', 'available', 'supplierId', 'supplierName', 'requiredInfo', 'notes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(serviceId);
+      }
+
+      // Digital & AI Subscriptions Catalog
+      match /subscriptions/{subId} {
+        allow get: if isOwner(userId) && isValidId(subId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(subId) &&
+                         incoming().keys().hasAll(['name', 'company', 'planType', 'duration', 'buyPrice', 'sellPrice', 'minAllowedPrice', 'available', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'company', 'planType', 'duration', 'buyPrice', 'sellPrice', 'minAllowedPrice', 'features', 'deliveryMethod', 'activationTime', 'warrantyDuration', 'warrantyTerms', 'available', 'supplierInfo', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidSubscriptionPlan(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(subId) &&
+                         isValidSubscriptionPlan(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'company', 'planType', 'duration', 'buyPrice', 'sellPrice', 'minAllowedPrice', 'features', 'deliveryMethod', 'activationTime', 'warrantyDuration', 'warrantyTerms', 'available', 'supplierInfo', 'notes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(subId);
+      }
+
+      // Payment Methods
+      match /paymentMethods/{methodId} {
+        allow get: if isOwner(userId) && isValidId(methodId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(methodId) &&
+                         incoming().keys().hasAll(['name', 'methodType', 'accountNumber', 'beneficiaryName', 'enabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'methodType', 'accountNumber', 'beneficiaryName', 'instructions', 'qrImageData', 'enabled', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidPaymentMethod(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(methodId) &&
+                         isValidPaymentMethod(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'methodType', 'accountNumber', 'beneficiaryName', 'instructions', 'qrImageData', 'enabled', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(methodId);
+      }
+
+      // Suppliers
+      match /suppliers/{supplierId} {
+        allow get: if isOwner(userId) && isValidId(supplierId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(supplierId) &&
+                         incoming().keys().hasAll(['name', 'active', 'totalOrders', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'contactInfo', 'servicesSummary', 'defaultBuyPriceInfo', 'executionTime', 'warrantySummary', 'totalOrders', 'notes', 'active', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidSupplier(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(supplierId) &&
+                         isValidSupplier(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contactInfo', 'servicesSummary', 'defaultBuyPriceInfo', 'executionTime', 'warrantySummary', 'totalOrders', 'notes', 'active', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(supplierId);
+      }
+
+      // Sales Orders
+      match /orders/{orderId} {
+        allow get: if isOwner(userId) && isValidId(orderId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         incoming().keys().hasAll(['orderNumber', 'customerId', 'customerName', 'customerPhone', 'serviceName', 'buyPrice', 'finalSellPrice', 'profit', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orderNumber', 'customerId', 'customerName', 'customerPhone', 'itemType', 'itemId', 'serviceName', 'buyPrice', 'finalSellPrice', 'profit', 'negotiatedDiscountApplied', 'paymentMethodName', 'receiptId', 'receiptUrl', 'supplierId', 'supplierName', 'status', 'staffNotes', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidOrderRecord(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(orderId) &&
+                         isValidOrderRecord(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['serviceName', 'buyPrice', 'finalSellPrice', 'profit', 'negotiatedDiscountApplied', 'paymentMethodName', 'receiptId', 'receiptUrl', 'supplierId', 'supplierName', 'status', 'staffNotes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(orderId);
+      }
+
+      // Payment Receipts
+      match /receipts/{receiptId} {
+        allow get: if isOwner(userId) && isValidId(receiptId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(receiptId) &&
+                         incoming().keys().hasAll(['orderNumber', 'customerId', 'customerName', 'customerPhone', 'amount', 'duplicateFlag', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orderId', 'orderNumber', 'customerId', 'customerName', 'customerPhone', 'amount', 'expectedAmount', 'transactionRef', 'txDate', 'beneficiaryName', 'paymentMethodName', 'imageData', 'imageHash', 'duplicateFlag', 'aiAnalysisNotes', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidPaymentReceipt(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(receiptId) &&
+                         isValidPaymentReceipt(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['orderId', 'orderNumber', 'amount', 'expectedAmount', 'transactionRef', 'txDate', 'beneficiaryName', 'paymentMethodName', 'duplicateFlag', 'aiAnalysisNotes', 'verificationStatus', 'verifiedBy', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(receiptId);
+      }
+
+      // Staff & Permissions
+      match /staff/{staffId} {
+        allow get: if isOwner(userId) && isValidId(staffId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(staffId) &&
+                         incoming().keys().hasAll(['name', 'roleTitle', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'email', 'phone', 'roleTitle', 'active', 'canViewOrders', 'canReplyCustomers', 'canConfirmPayment', 'canDeliverOrders', 'canManageServices', 'canEditPrices', 'canViewProfits', 'canManageSettings', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidStaffMember(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(staffId) &&
+                         isValidStaffMember(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'roleTitle', 'active', 'canViewOrders', 'canReplyCustomers', 'canConfirmPayment', 'canDeliverOrders', 'canManageServices', 'canEditPrices', 'canViewProfits', 'canManageSettings', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(staffId);
+      }
+
+      // Receipt Alert Settings (singleton 'main')
+      match /alertSettings/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         docId == 'main' &&
+                         incoming().keys().hasAll(['enabled', 'volumePercent', 'ringDurationSec', 'pauseDurationSec', 'repeatCount', 'vibrationEnabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['enabled', 'ringtoneName', 'volumePercent', 'ringDurationSec', 'pauseDurationSec', 'repeatCount', 'vibrationEnabled', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidAlertConfig(incoming());
+
+        allow update: if isOwner(userId) &&
+                         docId == 'main' &&
+                         isValidAlertConfig(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'ringtoneName', 'volumePercent', 'ringDurationSec', 'pauseDurationSec', 'repeatCount', 'vibrationEnabled', 'updatedAt']);
+
+        allow delete: if false;
       }
     }
   }

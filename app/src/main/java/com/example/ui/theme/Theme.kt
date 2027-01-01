@@ -6,35 +6,56 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-private val FaizDarkColorScheme = darkColorScheme(
-    primary = CyanGlow,
-    onPrimary = NavyVoid,
-    primaryContainer = CyanContainer,
-    onPrimaryContainer = CyanGlow,
+enum class BrandAccentTheme(
+    val arabicLabel: String,
+    val primary: Color,
+    val primaryBright: Color,
+    val container: Color
+) {
+    GOLD("أسود وذهبي ملكي", RoyalGold, ChampagneGold, GoldContainer),
+    EMERALD("أسود وزمردي", EmeraldAccent, EmeraldBright, EmeraldContainer),
+    CYAN("أسود وسماوي", CyanAccent, Color(0xFF67E8F9), CyanContainer),
+    ROYAL_PURPLE("أسود وأرجواني", PurpleAccent, Color(0xFFE9D5FF), PurpleContainer);
+
+    companion object {
+        fun fromRaw(raw: String?): BrandAccentTheme =
+            entries.firstOrNull { it.name == raw } ?: GOLD
+    }
+}
+
+val LocalBrandAccent = staticCompositionLocalOf { BrandAccentTheme.GOLD }
+
+private fun buildDarkScheme(accent: BrandAccentTheme) = darkColorScheme(
+    primary = accent.primary,
+    onPrimary = ObsidianVoid,
+    primaryContainer = accent.container,
+    onPrimaryContainer = accent.primaryBright,
     secondary = EmeraldWhatsApp,
-    onSecondary = NavyVoid,
+    onSecondary = ObsidianVoid,
     secondaryContainer = EmeraldContainer,
     onSecondaryContainer = EmeraldBright,
     tertiary = AmberWarning,
-    onTertiary = NavyVoid,
+    onTertiary = ObsidianVoid,
     tertiaryContainer = AmberContainer,
     onTertiaryContainer = AmberWarning,
-    background = NavyDeep,
+    background = ObsidianDeep,
     onBackground = TextPrimary,
-    surface = NavySurface,
+    surface = ObsidianSurface,
     onSurface = TextPrimary,
-    surfaceVariant = NavyCard,
+    surfaceVariant = ObsidianCard,
     onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = NavyVoid,
-    surfaceContainerLow = NavyDeep,
-    surfaceContainer = NavyCard,
-    surfaceContainerHigh = NavyCardElevated,
-    outline = NavyBorder,
-    outlineVariant = NavyBorder,
+    surfaceContainerLowest = ObsidianVoid,
+    surfaceContainerLow = ObsidianDeep,
+    surfaceContainer = ObsidianCard,
+    surfaceContainerHigh = ObsidianCardElevated,
+    outline = ObsidianBorder,
+    outlineVariant = ObsidianBorder,
     error = CrimsonError,
     onError = TextPrimary,
     errorContainer = CrimsonContainer,
@@ -51,11 +72,15 @@ private val FaizShapes = Shapes(
 
 @Composable
 fun FaizAiTheme(
+    brandAccent: BrandAccentTheme = BrandAccentTheme.GOLD,
     content: @Composable () -> Unit
 ) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl,
+        LocalBrandAccent provides brandAccent
+    ) {
         MaterialTheme(
-            colorScheme = FaizDarkColorScheme,
+            colorScheme = buildDarkScheme(brandAccent),
             typography = Typography,
             shapes = FaizShapes,
             content = content

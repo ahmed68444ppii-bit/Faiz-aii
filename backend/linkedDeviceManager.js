@@ -76,11 +76,13 @@ function extractSenderPhone(remoteJid, altJid) {
 }
 
 class LinkedDeviceManager {
-  constructor({ db, FieldValue, ai, buildSystemInstruction, detectComplaintKeyword, inferComplaintCategory, normalizeCustomerId }) {
+  constructor({ db, FieldValue, ai, buildSystemInstruction, stripAiControlTags, createOrderFromIntentIfPresent, detectComplaintKeyword, inferComplaintCategory, normalizeCustomerId }) {
     this.db = db;
     this.FieldValue = FieldValue;
     this.ai = ai;
     this.buildSystemInstruction = buildSystemInstruction;
+    this.stripAiControlTags = stripAiControlTags || ((t) => String(t || "").trim());
+    this.createOrderFromIntentIfPresent = createOrderFromIntentIfPresent;
     this.detectComplaintKeyword = detectComplaintKeyword;
     this.inferComplaintCategory = inferComplaintCategory;
     this.normalizeCustomerId = normalizeCustomerId;
@@ -410,13 +412,28 @@ class LinkedDeviceManager {
     const customerId = this.normalizeCustomerId(senderPhone || remoteJid);
     const customerRef = userRef.collection("customers").doc(customerId);
 
-    const [workspaceSnap, custSnap, bpSnap, kbSnap, settingsSnap, historySnap] = await Promise.all([
+    const [
+      workspaceSnap,
+      custSnap,
+      bpSnap,
+      kbSnap,
+      settingsSnap,
+      historySnap,
+      servicesSnap,
+      subsSnap,
+      paymentsSnap,
+      ordersSnap,
+    ] = await Promise.all([
       userRef.get(),
       customerRef.get(),
       userRef.collection("businessProfile").doc("main").get(),
       userRef.collection("knowledgeItems").get(),
       userRef.collection("assistantSettings").doc("main").get(),
       customerRef.collection("messages").orderBy("createdAt", "desc").limit(12).get(),
+      userRef.collection("services").get(),
+      userRef.collection("subscriptions").get(),
+      userRef.collection("paymentMethods").get(),
+      userRef.collection("orders").where("customerId", "==", customerId).limit(6).get(),
     ]);
 
     const workspace = workspaceSnap.data() || {};
@@ -529,27 +546,55 @@ class LinkedDeviceManager {
         }));
 
       const knowledgeItems = kbSnap.docs.map((d) => d.data());
+      const servicesList = servicesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const subsList = subsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const paymentMethodsList = paymentsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const ordersList = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
       const systemInstruction = this.buildSystemInstruction(
         bpSnap.data(),
         knowledgeItems,
         settings,
-        contactName
+        contactName,
+        {
+          services: servicesList,
+          subscriptions: subsList,
+          paymentMethods: paymentMethodsList,
+          customerOrders: ordersList,
+        }
       );
 
-      const aiRes = await this.ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        config: { systemInstruction, temperature: 0.45 },
-        contents: [...history, { role: "user", parts: [{ text: textBody }] }],
-      });
+      let aiRes = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          aiRes = await this.ai.models.generateContent({
+            model: "gemini-2.5-flash",
+            config: { systemInstruction, temperature: 0.45 },
+            contents: [...history, { role: "user", parts: [{ text: textBody }] }],
+          });
+          break;
+        } catch (err) {
+          if (attempt === 1) throw err;
+          await new Promise((r) => setTimeout(r, 900));
+        }
+      }
 
-      const rawReply = aiRes.text || "";
+      const rawReply = aiRes?.text || "";
       const needsHuman =
         settings.humanHandoffEnabled !== false && rawReply.includes("[HANDOFF_REQUIRED]");
       const aiComplaint = rawReply.includes("[COMPLAINT_DETECTED]");
-      const cleanReply = rawReply
-        .replace(/\[HANDOFF_REQUIRED\]/g, "")
-        .replace(/\[COMPLAINT_DETECTED\]/g, "")
-        .trim();
+      if (this.createOrderFromIntentIfPresent) {
+        await this.createOrderFromIntentIfPresent({
+          userRef,
+          customerId,
+          contactName,
+          fromPhone: senderPhone || customerId,
+          rawReply,
+          services: servicesList,
+          subscriptions: subsList,
+        }).catch((e) => console.warn(`[${userId}] Order intent save skipped:`, e?.message));
+      }
+      const cleanReply = this.stripAiControlTags(rawReply);
 
       if (!cleanReply) return;
 

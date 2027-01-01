@@ -27,8 +27,16 @@ import com.example.data.model.LinkedDeviceStatus
 import com.example.data.model.LogEventType
 import com.example.data.model.LogStatus
 import com.example.data.model.MessageDirection
+import com.example.data.model.OrderItemType
+import com.example.data.model.OrderRecord
+import com.example.data.model.OrderStatus
+import com.example.data.model.PaymentMethodConfig
 import com.example.data.model.SenderType
+import com.example.data.model.ServiceItem
+import com.example.data.model.SubscriptionPlan
+import com.example.data.repository.CommerceRepository
 import com.example.data.repository.FaizRepository
+import com.example.data.util.BusinessCommerceUtils
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
@@ -96,6 +104,9 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
     @Volatile private var cachedUserId: String? = null
     @Volatile private var cachedBusinessProfile: BusinessProfile? = null
     @Volatile private var cachedKnowledgeItems: List<KnowledgeItem> = emptyList()
+    @Volatile private var cachedServices: List<ServiceItem> = emptyList()
+    @Volatile private var cachedSubscriptions: List<SubscriptionPlan> = emptyList()
+    @Volatile private var cachedPaymentMethods: List<PaymentMethodConfig> = emptyList()
     @Volatile private var cachedSettings: AssistantSettings = AssistantSettings()
     @Volatile private var cachedLinkedDeviceConnected: Boolean = false
     // Only customers MANUALLY paused by the owner (status == PAUSED && aiPaused == true)
@@ -229,6 +240,36 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
                 }
                 cachedLinkedDeviceConnected =
                     snap?.getString("linkedStatus") == LinkedDeviceStatus.CONNECTED.name
+            }
+
+        activeListeners += userRef.collection("services")
+            .addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    cachedServices = snap.toObjects(
+                        ServiceItem::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+            }
+
+        activeListeners += userRef.collection("subscriptions")
+            .addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    cachedSubscriptions = snap.toObjects(
+                        SubscriptionPlan::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+            }
+
+        activeListeners += userRef.collection("paymentMethods")
+            .addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    cachedPaymentMethods = snap.toObjects(
+                        PaymentMethodConfig::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
             }
     }
 
@@ -443,7 +484,7 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
             val historyDeque = memoryHistory.computeIfAbsent(customerIdClean) { ArrayDeque() }
             val recentHistory = synchronized(historyDeque) { historyDeque.toList() }
 
-            // 2. Call fast Gemini model FIRST with automatic failover
+            // 2. Call fast Gemini model FIRST with automatic failover & full catalog/payment context
             val aiOutput = aiEngine.generateCustomerReply(
                 incomingMessage = incomingText,
                 history = recentHistory,
@@ -451,6 +492,9 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
                 knowledgeItems = cachedKnowledgeItems,
                 settings = settings,
                 customerName = senderName,
+                services = cachedServices,
+                subscriptions = cachedSubscriptions,
+                paymentMethods = cachedPaymentMethods,
                 useFastModelFirst = true
             )
 
@@ -517,7 +561,10 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
                     sent = sent,
                     needsHuman = aiOutput.shouldHandoffToHuman,
                     aiComplaintDetected = aiOutput.complaintDetected,
-                    suggestedCategory = aiOutput.suggestedComplaintCategory
+                    suggestedCategory = aiOutput.suggestedComplaintCategory,
+                    orderServiceName = aiOutput.orderIntent?.serviceName,
+                    orderAgreedPrice = aiOutput.orderIntent?.agreedPrice,
+                    orderPaymentMethod = aiOutput.orderIntent?.paymentMethodName
                 )
             }
         } catch (e: CancellationException) {
@@ -555,7 +602,10 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
         sent: Boolean,
         needsHuman: Boolean,
         aiComplaintDetected: Boolean,
-        suggestedCategory: ComplaintCategory
+        suggestedCategory: ComplaintCategory,
+        orderServiceName: String? = null,
+        orderAgreedPrice: Double? = null,
+        orderPaymentMethod: String? = null
     ) {
         try {
             val db = FirebaseFirestore.getInstance(applicationContext.getString(R.string.firestore_database_id))
@@ -582,6 +632,32 @@ class FaizWhatsAppListenerService : NotificationListenerService() {
                     category = if (aiComplaintDetected) suggestedCategory else aiEngine.inferComplaintCategory(incomingText),
                     priority = ComplaintPriority.HIGH,
                     source = "WHATSAPP"
+                )
+            }
+
+            if (!orderServiceName.isNullOrBlank()) {
+                val matchedSrv = cachedServices.firstOrNull { it.name.equals(orderServiceName, ignoreCase = true) }
+                val matchedSub = cachedSubscriptions.firstOrNull { it.name.equals(orderServiceName, ignoreCase = true) }
+                val buy = matchedSrv?.buyPrice ?: matchedSub?.buyPrice ?: 0.0
+                val sell = (orderAgreedPrice ?: 0.0).takeIf { it > 0.0 } ?: matchedSrv?.sellPrice ?: matchedSub?.sellPrice ?: 0.0
+                CommerceRepository(db).saveOrder(
+                    userId = userId,
+                    order = OrderRecord(
+                        orderNumber = BusinessCommerceUtils.generateOrderNumber(),
+                        customerId = repository.normalizeCustomerId(normalizedPhone),
+                        customerName = senderName,
+                        customerPhone = normalizedPhone,
+                        itemType = if (matchedSub != null) OrderItemType.SUBSCRIPTION.name else OrderItemType.SERVICE.name,
+                        itemId = matchedSrv?.id ?: matchedSub?.id.orEmpty(),
+                        serviceName = orderServiceName,
+                        buyPrice = buy,
+                        finalSellPrice = sell,
+                        profit = BusinessCommerceUtils.calculateProfit(buy, sell),
+                        paymentMethodName = orderPaymentMethod.orEmpty(),
+                        supplierId = matchedSrv?.supplierId.orEmpty(),
+                        supplierName = matchedSrv?.supplierName ?: matchedSub?.supplierInfo.orEmpty(),
+                        status = OrderStatus.AWAITING_PAYMENT.name
+                    )
                 )
             }
 

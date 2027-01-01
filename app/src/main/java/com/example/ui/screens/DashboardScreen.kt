@@ -57,20 +57,32 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.PendingActions
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Storefront
 import com.example.R
 import com.example.data.model.ActivityLog
-import com.example.data.model.ConnectionStatus
+import com.example.data.model.BusinessProfile
 import com.example.data.model.Customer
 import com.example.data.model.CustomerStatus
 import com.example.data.model.LinkedDeviceStatus
 import com.example.data.model.LogStatus
+import com.example.data.model.OrderRecord
+import com.example.data.model.OrderStatus
+import com.example.data.model.PaymentReceipt
+import com.example.data.model.ReceiptVerificationStatus
 import com.example.data.model.UiState
 import com.example.data.model.WhatsAppConfig
 import com.example.data.model.WorkspaceProfile
+import com.example.ui.components.Base64ImagePreview
 import com.example.ui.components.FaizCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatArabicTimestamp
+import com.example.ui.components.formatCurrency
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.CyanGlow
@@ -98,16 +110,32 @@ fun DashboardScreen(
     isBusy: Boolean,
     openComplaintsCount: Int = 0,
     directWhatsAppConnected: Boolean = false,
+    businessProfileState: UiState<BusinessProfile?> = UiState.Success(null),
+    ordersState: UiState<List<OrderRecord>> = UiState.Success(emptyList()),
+    receiptsState: UiState<List<PaymentReceipt>> = UiState.Success(emptyList()),
+    canViewProfits: Boolean = true,
     onToggleAssistant: (Boolean) -> Unit,
     onOpenCustomerChat: (Customer) -> Unit,
     onNavigateToWhatsApp: () -> Unit,
     onNavigateToBusinessInfo: () -> Unit,
-    onNavigateToComplaints: () -> Unit = {}
+    onNavigateToComplaints: () -> Unit = {},
+    onNavigateToOrders: () -> Unit = {},
+    onNavigateToReceipts: () -> Unit = {}
 ) {
     val workspace = (workspaceState as? UiState.Success)?.data
+    val businessProfile = (businessProfileState as? UiState.Success)?.data
     val waConfig = (whatsAppConfigState as? UiState.Success)?.data
     val customers = (customersState as? UiState.Success)?.data.orEmpty()
+    val orders = (ordersState as? UiState.Success)?.data.orEmpty()
+    val receipts = (receiptsState as? UiState.Success)?.data.orEmpty()
     val logs = (logsState as? UiState.Success)?.data.orEmpty()
+    val accent = MaterialTheme.colorScheme.primary
+
+    val displayBusinessName = businessProfile?.businessName?.ifBlank { null }
+        ?: workspace?.businessDisplayName?.ifBlank { null }
+        ?: "FAIZ AI"
+    val logoData = businessProfile?.logoData?.ifBlank { null }
+        ?: workspace?.businessLogoData.orEmpty()
 
     val linkedDeviceConnected = waConfig?.linkedStatusEnum() == LinkedDeviceStatus.CONNECTED
     val assistantActive = workspace?.assistantActive == true || directWhatsAppConnected
@@ -178,12 +206,21 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Base64ImagePreview(
+                                    base64Data = logoData,
+                                    contentDescription = displayBusinessName,
+                                    size = 48.dp,
+                                    fallbackIcon = Icons.Default.Storefront
+                                )
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "FAIZ AI • لوحة التحكم",
+                                        text = "$displayBusinessName • لوحة التحكم",
                                         style = MaterialTheme.typography.titleLarge,
                                         color = TextPrimary,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = if (assistantActive) {
@@ -342,51 +379,102 @@ fun DashboardScreen(
             // Real-time KPI Metrics Grid
             item {
                 val totalCustomers = maxOf(workspace?.totalCustomers ?: 0L, customers.size.toLong())
-                val totalReceived = maxOf(
-                    workspace?.totalMessagesReceived ?: 0L,
-                    customers.sumOf { it.messageCount - it.autoReplyCount }.coerceAtLeast(0L)
+                val connectedCustomers = customers.count { it.statusEnum() == CustomerStatus.ACTIVE }
+                val newOrders = orders.count { it.statusEnum() == OrderStatus.NEW }
+                val awaitingPayment = orders.count { it.statusEnum() == OrderStatus.AWAITING_PAYMENT }
+                val receiptReceivedCount = maxOf(
+                    orders.count { it.statusEnum() == OrderStatus.RECEIPT_RECEIVED || it.statusEnum() == OrderStatus.AWAITING_VERIFICATION },
+                    receipts.count { it.statusEnum() == ReceiptVerificationStatus.PENDING || it.statusEnum() == ReceiptVerificationStatus.DUPLICATE }
                 )
-                val totalAutoReplies = maxOf(
-                    workspace?.totalAutoReplies ?: 0L,
-                    customers.sumOf { it.autoReplyCount }
-                )
+                val paidConfirmed = orders.count { it.statusEnum() == OrderStatus.PAYMENT_CONFIRMED }
+                val awaitingDelivery = orders.count { it.statusEnum() == OrderStatus.IN_PROGRESS || it.statusEnum() == OrderStatus.AWAITING_DELIVERY }
+                val deliveredOrders = orders.count { it.statusEnum() == OrderStatus.DELIVERED }
+
+                val totalSales = orders.filter {
+                    it.statusEnum() in listOf(OrderStatus.PAYMENT_CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.AWAITING_DELIVERY, OrderStatus.DELIVERED)
+                }.sumOf { it.finalSellPrice }
+                val totalProfit = orders.filter {
+                    it.statusEnum() in listOf(OrderStatus.PAYMENT_CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.AWAITING_DELIVERY, OrderStatus.DELIVERED)
+                }.sumOf { it.profit }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricTile(
-                            title = "عدد العملاء",
+                            title = "إجمالي العملاء",
                             value = totalCustomers.toString(),
                             icon = Icons.Default.Group,
-                            accent = CyanGlow,
+                            accent = accent,
                             modifier = Modifier.weight(1f)
                         )
                         MetricTile(
-                            title = "الرسائل المستلمة",
-                            value = totalReceived.toString(),
+                            title = "العملاء المتصلين",
+                            value = connectedCustomers.toString(),
                             icon = Icons.Default.Chat,
                             accent = EmeraldWhatsApp,
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        MetricTile(
-                            title = "الردود التلقائية",
-                            value = totalAutoReplies.toString(),
-                            icon = Icons.Default.MarkChatRead,
-                            accent = EmeraldWhatsApp,
-                            modifier = Modifier.weight(1f)
-                        )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         MetricTile(
                             title = "المحادثات النشطة",
                             value = activeConversationsCount.toString(),
                             icon = Icons.Default.Forum,
-                            accent = CyanGlow,
+                            accent = accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MetricTile(
+                            title = "طلبات جديدة / دفع",
+                            value = "${newOrders + awaitingPayment}",
+                            icon = Icons.Default.ShoppingCart,
+                            accent = AmberWarning,
+                            modifier = Modifier.weight(1f).clickable { onNavigateToOrders() }
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricTile(
+                            title = "وصل إيصالها",
+                            value = receiptReceivedCount.toString(),
+                            icon = Icons.Default.ReceiptLong,
+                            accent = AmberWarning,
+                            modifier = Modifier.weight(1f).clickable { onNavigateToReceipts() }
+                        )
+                        MetricTile(
+                            title = "مدفوعة مؤكدة",
+                            value = paidConfirmed.toString(),
+                            icon = Icons.Default.Verified,
+                            accent = EmeraldWhatsApp,
+                            modifier = Modifier.weight(1f).clickable { onNavigateToOrders() }
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricTile(
+                            title = "بانتظار التسليم",
+                            value = awaitingDelivery.toString(),
+                            icon = Icons.Default.PendingActions,
+                            accent = accent,
+                            modifier = Modifier.weight(1f).clickable { onNavigateToOrders() }
+                        )
+                        MetricTile(
+                            title = "طلبات مكتملة",
+                            value = deliveredOrders.toString(),
+                            icon = Icons.Default.LocalShipping,
+                            accent = EmeraldWhatsApp,
+                            modifier = Modifier.weight(1f).clickable { onNavigateToOrders() }
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricTile(
+                            title = "إجمالي المبيعات",
+                            value = formatCurrency(totalSales),
+                            icon = Icons.Default.MarkChatRead,
+                            accent = accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MetricTile(
+                            title = "إجمالي الأرباح",
+                            value = if (canViewProfits) formatCurrency(totalProfit) else "محجوب",
+                            icon = Icons.Default.AttachMoney,
+                            accent = if (canViewProfits) EmeraldWhatsApp else TextMuted,
                             modifier = Modifier.weight(1f)
                         )
                     }

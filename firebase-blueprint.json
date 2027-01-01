@@ -2,7 +2,7 @@
   "entities": {
     "WorkspaceProfile": {
       "title": "WorkspaceProfile",
-      "description": "Per-user FAIZ AI workspace state, assistant toggle, and aggregate counters.",
+      "description": "Per-user FAIZ AI workspace state, branding, assistant toggle, and aggregate counters.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -12,10 +12,16 @@
         "whatsappConnected": { "type": "boolean" },
         "whatsappDisplayPhone": { "type": "string" },
         "whatsappVerifiedName": { "type": "string" },
+        "themeAccent": { "type": "string", "enum": ["GOLD", "EMERALD", "CYAN", "ROYAL_PURPLE"] },
+        "businessDisplayName": { "type": "string" },
+        "businessLogoData": { "type": "string" },
         "totalCustomers": { "type": "integer" },
         "totalMessagesReceived": { "type": "integer" },
         "totalAutoReplies": { "type": "integer" },
         "activeConversations": { "type": "integer" },
+        "totalOrders": { "type": "integer" },
+        "totalSales": { "type": "number" },
+        "totalProfit": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -23,7 +29,7 @@
     },
     "BusinessProfile": {
       "title": "BusinessProfile",
-      "description": "Core business profile fields used by Gemini AI to answer customer queries accurately.",
+      "description": "Core business profile fields and branding used by Gemini AI to answer customer queries accurately.",
       "type": "object",
       "properties": {
         "ownerName": { "type": "string" },
@@ -37,7 +43,12 @@
         "contactMethods": { "type": "string" },
         "paymentMethods": { "type": "string" },
         "returnPolicy": { "type": "string" },
+        "purchaseTerms": { "type": "string" },
+        "warrantyPolicy": { "type": "string" },
+        "fulfillmentDuration": { "type": "string" },
         "specialInstructions": { "type": "string" },
+        "logoData": { "type": "string" },
+        "themeAccent": { "type": "string", "enum": ["GOLD", "EMERALD", "CYAN", "ROYAL_PURPLE"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -45,7 +56,7 @@
     },
     "KnowledgeItem": {
       "title": "KnowledgeItem",
-      "description": "Categorized knowledge base item or FAQ entry for Gemini AI retrieval.",
+      "description": "Categorized knowledge base item, training rule, or FAQ entry for Gemini AI retrieval.",
       "type": "object",
       "properties": {
         "title": { "type": "string" },
@@ -63,7 +74,7 @@
     },
     "WhatsAppConfig": {
       "title": "WhatsAppConfig",
-      "description": "Meta WhatsApp Business Cloud API connection details and live verification status.",
+      "description": "WhatsApp connection details across Linked Devices, Direct Notification, and Meta Cloud API.",
       "type": "object",
       "properties": {
         "phoneNumberId": { "type": "string" },
@@ -90,7 +101,7 @@
     },
     "AssistantSettings": {
       "title": "AssistantSettings",
-      "description": "AI assistant behavior, persona, dialect support, schedule, and escalation preferences.",
+      "description": "AI assistant behavior, persona, negotiation rules, voice capabilities, dialect support, and escalation rules.",
       "type": "object",
       "properties": {
         "autoReplyEnabled": { "type": "boolean" },
@@ -106,6 +117,12 @@
         "humanHandoffEnabled": { "type": "boolean" },
         "handoffKeywords": { "type": "string" },
         "supportArabicDialects": { "type": "boolean" },
+        "negotiationEnabled": { "type": "boolean" },
+        "maxDiscountPercent": { "type": "integer" },
+        "specialOffersRules": { "type": "string" },
+        "voiceReplyEnabled": { "type": "boolean" },
+        "voiceTranscriptionEnabled": { "type": "boolean" },
+        "allowedDialects": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -113,12 +130,13 @@
     },
     "Customer": {
       "title": "Customer",
-      "description": "Customer contact record with isolated conversation status and admin notes.",
+      "description": "Customer contact record with isolated conversation status, classification tier, spend, and admin notes.",
       "type": "object",
       "properties": {
         "phoneNumber": { "type": "string" },
         "displayName": { "type": "string" },
         "status": { "type": "string", "enum": ["ACTIVE", "HANDOFF", "PAUSED", "RESOLVED"] },
+        "tier": { "type": "string", "enum": ["NEW", "REGULAR", "VIP", "PROSPECT", "FLAGGED"] },
         "aiPaused": { "type": "boolean" },
         "needsHuman": { "type": "boolean" },
         "adminNotes": { "type": "string" },
@@ -126,6 +144,9 @@
         "lastSenderType": { "type": "string", "enum": ["CUSTOMER", "AI", "ADMIN"] },
         "messageCount": { "type": "integer" },
         "autoReplyCount": { "type": "integer" },
+        "totalOrdersCount": { "type": "integer" },
+        "totalSpent": { "type": "number" },
+        "activeOrderId": { "type": "string" },
         "firstContactAt": { "type": "string", "format": "date-time" },
         "lastContactAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -151,10 +172,10 @@
     },
     "ActivityLog": {
       "title": "ActivityLog",
-      "description": "Audit log of WhatsApp API tests, AI replies, handoffs, and errors.",
+      "description": "Audit log of WhatsApp API tests, AI replies, orders, receipts, handoffs, and errors.",
       "type": "object",
       "properties": {
-        "eventType": { "type": "string", "enum": ["WHATSAPP_CONNECT", "WHATSAPP_SEND", "AI_REPLY", "HANDOFF", "COMPLAINT", "SYSTEM", "ERROR"] },
+        "eventType": { "type": "string", "enum": ["WHATSAPP_CONNECT", "WHATSAPP_SEND", "AI_REPLY", "HANDOFF", "COMPLAINT", "ORDER", "RECEIPT", "PAYMENT", "ALERT", "BACKUP", "TRAINING", "VOICE", "SYSTEM", "ERROR"] },
         "title": { "type": "string" },
         "details": { "type": "string" },
         "status": { "type": "string", "enum": ["SUCCESS", "WARNING", "ERROR"] },
@@ -181,6 +202,192 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["customerId", "phoneNumber", "customerName", "subject", "messageText", "category", "priority", "status", "source", "createdAt", "updatedAt"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Product or service catalog entry with supplier cost, sell price, minimum allowed price, profit, and warranty.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "imageData": { "type": "string" },
+        "buyPrice": { "type": "number" },
+        "sellPrice": { "type": "number" },
+        "minAllowedPrice": { "type": "number" },
+        "profit": { "type": "number" },
+        "executionTime": { "type": "string" },
+        "warrantyDuration": { "type": "string" },
+        "warrantyTerms": { "type": "string" },
+        "stockQty": { "type": "integer" },
+        "available": { "type": "boolean" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "requiredInfo": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "buyPrice", "sellPrice", "minAllowedPrice", "available", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Digital & AI subscription SKU with supplier pricing, activation workflow, and warranty terms.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "company": { "type": "string" },
+        "planType": { "type": "string" },
+        "duration": { "type": "string" },
+        "buyPrice": { "type": "number" },
+        "sellPrice": { "type": "number" },
+        "minAllowedPrice": { "type": "number" },
+        "features": { "type": "string" },
+        "deliveryMethod": { "type": "string" },
+        "activationTime": { "type": "string" },
+        "warrantyDuration": { "type": "string" },
+        "warrantyTerms": { "type": "string" },
+        "available": { "type": "boolean" },
+        "supplierInfo": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "company", "planType", "duration", "buyPrice", "sellPrice", "minAllowedPrice", "available", "createdAt", "updatedAt"]
+    },
+    "PaymentMethodConfig": {
+      "title": "PaymentMethodConfig",
+      "description": "Business payment channel (OneCash, Jeeb, Bank Transfer, E-Wallet, Custom) with QR code and instructions.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "methodType": { "type": "string", "enum": ["ONECASH", "JEEB", "BANK_TRANSFER", "WALLET", "OTHER"] },
+        "accountNumber": { "type": "string" },
+        "beneficiaryName": { "type": "string" },
+        "instructions": { "type": "string" },
+        "qrImageData": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "methodType", "accountNumber", "beneficiaryName", "enabled", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Supplier partner profile tracking services supplied, wholesale cost info, and order volume.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "contactInfo": { "type": "string" },
+        "servicesSummary": { "type": "string" },
+        "defaultBuyPriceInfo": { "type": "string" },
+        "executionTime": { "type": "string" },
+        "warrantySummary": { "type": "string" },
+        "totalOrders": { "type": "integer" },
+        "notes": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "active", "totalOrders", "createdAt", "updatedAt"]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Customer sales order with lifecycle state, supplier cost, final agreed price, profit, and receipt linkage.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "itemType": { "type": "string", "enum": ["SERVICE", "SUBSCRIPTION", "CUSTOM"] },
+        "itemId": { "type": "string" },
+        "serviceName": { "type": "string" },
+        "buyPrice": { "type": "number" },
+        "finalSellPrice": { "type": "number" },
+        "profit": { "type": "number" },
+        "negotiatedDiscountApplied": { "type": "number" },
+        "paymentMethodName": { "type": "string" },
+        "receiptId": { "type": "string" },
+        "receiptUrl": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["NEW", "AWAITING_PAYMENT", "RECEIPT_RECEIVED", "AWAITING_VERIFICATION", "PAYMENT_CONFIRMED", "IN_PROGRESS", "AWAITING_DELIVERY", "DELIVERED", "CANCELLED"]
+        },
+        "staffNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerId", "customerName", "customerPhone", "serviceName", "buyPrice", "finalSellPrice", "profit", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentReceipt": {
+      "title": "PaymentReceipt",
+      "description": "Customer payment receipt analyzed by Gemini multimodal AI with duplicate detection and owner confirmation.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "amount": { "type": "number" },
+        "expectedAmount": { "type": "number" },
+        "transactionRef": { "type": "string" },
+        "txDate": { "type": "string" },
+        "beneficiaryName": { "type": "string" },
+        "paymentMethodName": { "type": "string" },
+        "imageData": { "type": "string" },
+        "imageHash": { "type": "string" },
+        "duplicateFlag": { "type": "boolean" },
+        "aiAnalysisNotes": { "type": "string" },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED", "DUPLICATE"] },
+        "verifiedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerId", "customerName", "customerPhone", "amount", "duplicateFlag", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Team staff member profile with granular permission flags.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "active": { "type": "boolean" },
+        "canViewOrders": { "type": "boolean" },
+        "canReplyCustomers": { "type": "boolean" },
+        "canConfirmPayment": { "type": "boolean" },
+        "canDeliverOrders": { "type": "boolean" },
+        "canManageServices": { "type": "boolean" },
+        "canEditPrices": { "type": "boolean" },
+        "canViewProfits": { "type": "boolean" },
+        "canManageSettings": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "roleTitle", "active", "createdAt", "updatedAt"]
+    },
+    "AlertConfig": {
+      "title": "AlertConfig",
+      "description": "Configurable ringing and vibration alert preferences for incoming payment receipts.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ringtoneName": { "type": "string", "enum": ["ALARM", "RINGTONE", "NOTIFICATION", "CUSTOM_LOUD"] },
+        "volumePercent": { "type": "integer" },
+        "ringDurationSec": { "type": "integer" },
+        "pauseDurationSec": { "type": "integer" },
+        "repeatCount": { "type": "integer" },
+        "vibrationEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "volumePercent", "ringDurationSec", "pauseDurationSec", "repeatCount", "vibrationEnabled", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -190,19 +397,19 @@
     },
     "/users/{userId}/businessProfile/{docId}": {
       "schema": { "$ref": "#/entities/BusinessProfile" },
-      "description": "Core business profile fields (document ID 'main')."
+      "description": "Core business profile fields and branding (document ID 'main')."
     },
     "/users/{userId}/knowledgeItems/{itemId}": {
       "schema": { "$ref": "#/entities/KnowledgeItem" },
-      "description": "Categorized services, prices, offers, FAQs, and custom AI instructions."
+      "description": "Categorized training entries, FAQs, and custom AI instructions."
     },
     "/users/{userId}/whatsappConfig/{docId}": {
       "schema": { "$ref": "#/entities/WhatsAppConfig" },
-      "description": "WhatsApp Business Cloud API credentials and connection status (document ID 'main')."
+      "description": "WhatsApp connection credentials and status (document ID 'main')."
     },
     "/users/{userId}/assistantSettings/{docId}": {
       "schema": { "$ref": "#/entities/AssistantSettings" },
-      "description": "Assistant persona, reply style, schedule, and escalation rules (document ID 'main')."
+      "description": "Assistant persona, reply style, negotiation rules, and voice settings (document ID 'main')."
     },
     "/users/{userId}/customers/{customerId}": {
       "schema": { "$ref": "#/entities/Customer" },
@@ -219,6 +426,38 @@
     "/users/{userId}/complaints/{complaintId}": {
       "schema": { "$ref": "#/entities/CustomerComplaint" },
       "description": "Customer complaints arriving from WhatsApp or logged by the business owner."
+    },
+    "/users/{userId}/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceItem" },
+      "description": "Products and services catalog scoped to userId."
+    },
+    "/users/{userId}/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Digital and AI subscription packages scoped to userId."
+    },
+    "/users/{userId}/paymentMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethodConfig" },
+      "description": "Configured payment accounts and QR codes scoped to userId."
+    },
+    "/users/{userId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Wholesale suppliers scoped to userId."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Sales orders and fulfillment lifecycle scoped to userId."
+    },
+    "/users/{userId}/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/PaymentReceipt" },
+      "description": "Payment receipts and AI analysis logs scoped to userId."
+    },
+    "/users/{userId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Staff roles and granular permission flags scoped to userId."
+    },
+    "/users/{userId}/alertSettings/{docId}": {
+      "schema": { "$ref": "#/entities/AlertConfig" },
+      "description": "Receipt alert ringing and vibration preferences (document ID 'main')."
     }
   }
 }
