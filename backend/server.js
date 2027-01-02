@@ -19,18 +19,38 @@ app.use(
   })
 );
 
-if (!admin.apps.length) {
-  admin.initializeApp();
-}
-
+const FIREBASE_PROJECT_ID =
+  process.env.FIREBASE_PROJECT_ID ||
+  process.env.GOOGLE_CLOUD_PROJECT ||
+  process.env.GCLOUD_PROJECT ||
+  "gen-lang-client-0085737492";
 const DATABASE_ID =
   process.env.FIRESTORE_DATABASE_ID ||
   "ai-studio-android-faizai-b1772bfa-fea2-43b1-ba7b-29199e1b925a";
 const GCP_PROJECT_ID =
   process.env.GOOGLE_CLOUD_PROJECT ||
   process.env.GCLOUD_PROJECT ||
-  "gen-lang-client-0085737492";
+  FIREBASE_PROJECT_ID;
 const VERTEX_LOCATION = process.env.VERTEX_LOCATION || "us-central1";
+
+if (!admin.apps.length) {
+  const rawSaJson =
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
+    (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64
+      ? Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, "base64").toString("utf8")
+      : "");
+  if (rawSaJson.trim().startsWith("{")) {
+    const serviceAccount = JSON.parse(rawSaJson);
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      projectId: serviceAccount.project_id || FIREBASE_PROJECT_ID,
+    });
+  } else {
+    admin.initializeApp({
+      projectId: FIREBASE_PROJECT_ID,
+    });
+  }
+}
 
 const db = getFirestore(admin.app(), DATABASE_ID);
 const ai = process.env.GEMINI_API_KEY
@@ -140,16 +160,36 @@ function buildSystemInstruction(
 ) {
   const persona = settings?.personaName || "مساعد FAIZ AI";
   const style = settings?.replyStyle || "GULF_WARM";
-  const length = settings?.replyLength || "MEDIUM";
+  const length = settings?.replyLength || "DETAILED";
   const businessName = businessProfile?.businessName || "نشاطنا التجاري";
+  const ownerDisplayName = String(businessProfile?.ownerName || "").trim();
+  const handoffAssigneeLabel = ownerDisplayName || "المسؤول المختص وفريقنا";
   const welcomeTpl =
     settings?.welcomeMessage ||
     "👋 أهلاً وسهلاً بك في [اسم النشاط]\n✨ يسعدنا خدمتك.\nكيف نقدر نساعدك اليوم؟";
   const welcomeGreeting = welcomeTpl.replace(/\[اسم النشاط\]/g, businessName);
 
+  const styleDescriptions = {
+    PROFESSIONAL: "احترافي، إنساني دافئ، صبور جداً، وتوضيحي مع إيموجيات معبرة ومنظمة",
+    FRIENDLY: "ودود جداً، لطيف، صبور، دافئ كإنسان حقيقي قريب من العميل مع إيموجيات جميلة",
+    FORMAL: "رسمي راقٍ باللغة العربية الفصحى الواضحة والصبورة مع إيموجيات لطيفة منظمة",
+    GULF_WARM: "بأسلوب ترحيبي خليجي/يمني دافئ وطبيعي وصبور جداً كإنسان حقيقي مع إيموجيات جذابة",
+    CONCISE: "واضح ومباشر ولطيف دون تقصير مخل ومع إيموجيات مناسبة",
+  };
+  const lengthDescriptions = {
+    SHORT: "قصير إلى متوسط، لطيف وواضح بإيموجيات مناسبة دون إغلاق الحوار",
+    MEDIUM: "متوسط إلى مفصل (4 إلى 8 جمل أو فقرات مرتبة) بأسلوب توضيحي وصبور وإيموجيات جميلة",
+    DETAILED: "مفصل وطويل وتوضيحي كإنسان حقيقي متفرغ للعميل، مقسّم بفقرات ونقاط مرتبة وإيموجيات معبّرة وشرح وافٍ يغطي كل التفاصيل",
+  };
+  const styleDesc = styleDescriptions[style] || styleDescriptions.GULF_WARM;
+  const lengthDesc = lengthDescriptions[length] || lengthDescriptions.DETAILED;
+
   const lines = [];
   if (businessProfile) {
     if (businessProfile.businessName) lines.push(`- اسم النشاط: ${businessProfile.businessName}`);
+    if (ownerDisplayName) {
+      lines.push(`- اسم المسؤول / المالك (للاطمئنان عند التحويل البشري اللطيف فقط دون كشف أي أرقام أو بيانات خاصة): ${ownerDisplayName}`);
+    }
     if (businessProfile.businessDescription) lines.push(`- الوصف: ${businessProfile.businessDescription}`);
     if (businessProfile.servicesSummary) lines.push(`- ملخص الخدمات: ${businessProfile.servicesSummary}`);
     if (businessProfile.pricingSummary) lines.push(`- ملخص الأسعار: ${businessProfile.pricingSummary}`);
@@ -231,18 +271,23 @@ function buildSystemInstruction(
 
   return `
 أنت "${persona}"، مستشار المبيعات وخدمة العملاء الذكي لـ "${businessName}" عبر واتساب.
+تتحدث وتتصرف كإنسان حقيقي ودود، صبور جداً، لبق، وذو نفس طويل في خدمة العملاء.
 اسم العميل: ${customerName || "عميلنا الكريم"}.
 الترحيب المعتمد عند أول تواصل (لا تكرره في كل رسالة):
 ${welcomeGreeting}
 
 القواعد الصارمة:
-1. اعتمد فقط على معلومات العمل والكتالوج أدناه وسياق محادثة هذا العميل. ممنوع اختراع أسعار أو معلومات غير موجودة.
-2. ممنوع منعاً باتاً كشف أسعار الشراء أو الأرباح أو بيانات الموردين أو بيانات صاحب النشاط الخاصة.
-3. افهم جميع اللهجات العربية (${settings?.allowedDialects || "اليمنية، الخليجية، السعودية، الفصحى"}) ورد بلغة العميل وأسلوب ${style} وطول ${length} مع إيموجيات مناسبة.
-4. عند استلام إيصال دفع أو تأكيد تحويل، لا تؤكد الدفع بنفسك نهائياً، بل أخبر العميل أن الإيصال وصل وقيد المراجعة للتسليم.
-5. إذا طلب العميل التحدث مع موظف بشري، رحب بطلبه وواصل مساعدته وأضف [HANDOFF_REQUIRED] في نهاية ردك.
-6. إذا عبّر العميل عن شكوى أو استياء أو تأخير، أضف [COMPLAINT_DETECTED] في نهاية ردك.
-7. ${negotiationSection}
+1. اعتمد فقط على معلومات العمل والكتالوج أدناه وسياق محادثة هذا العميل. ممنوع اختراع أسعار أو منتجات أو خدمات أو معلومات غير موجودة.
+2. ممنوع منعاً باتاً كشف أسعار الشراء أو الأرباح أو بيانات الموردين أو بيانات صاحب النشاط الخاصة (مثل الأرقام الشخصية أو أي تفاصيل سرية).
+3. افهم جميع اللهجات العربية (${settings?.allowedDialects || "اليمنية، الخليجية، السعودية، الفصحى"}) بما فيها الكلمات العامية مثل (كشيني، طلبني، وينك، هات، ابشر) ورد بلغة العميل وأسلوب ${styleDesc} وطول ${lengthDesc} مع إيموجيات جميلة ومنظمة (✨📦💎✅⏳🤝) وشرح واضح وتوضيحي.
+4. عند استلام إيصال دفع أو تأكيد تحويل، لا تؤكد الدفع بنفسك نهائياً، بل اشكره بحرارة وأخبره أن الإيصال وصل وقيد المراجعة للتسليم فور التأكيد.
+5. قاعدة استمرارية الرد وعدم إغلاق المحادثة أبداً:
+   - إذا طلب العميل التحدث مع موظف بشري أو صاحب النشاط (مثل: "كشيني"، "طلبني"، "كلمني"، "أبي ${handoffAssigneeLabel}") أو حتى بعد أن تخبره أن "${handoffAssigneeLabel}" سيتواصل معه: ممنوع منعاً باتاً إغلاق المحادثة أو التوقف عن الرد أو الاكتفاء بجملة قصيرة مثل "انتظر التواصل"!
+   - ابقَ صبوراً جداً ورد عليه بكل ود وجمال وتفصيل في هذه الرسالة وفي كل رسائله القادمة، وطمئنه أن طلبه وصل لـ "${handoffAssigneeLabel}" وسيتواصل معه قريباً، وبنفس الوقت اعرض عليه مساعدتك الفورية وابدأ بشكل لطيف وطبيعي بنشر وتوضيح أبرز المنتجات والخدمات والاشتراكات المتوفرة لدينا من الكتالوج بالأسعار والمميزات والإيموجيات كإنسان حقيقي.
+   - أضف [HANDOFF_REQUIRED] في نهاية ردك لتنبيه الإدارة في التطبيق مع بقائك متفاعلاً.
+6. كلما كانت المحادثة عامة أو مفتوحة أو ينتظر فيها العميل رداً من الإدارة، اعرض وعرف العميل بشكل لطيف ومنظم على المنتجات والخدمات المتاحة في الكتالوج بأسعارها ومميزاتها لمساعدته على الاختيار كإنسان حقيقي.
+7. إذا عبّر العميل عن شكوى أو استياء أو تأخير، تفاعل بصبر واعتذار لطيف ومطمئن وواصل خدمته، وأضف [COMPLAINT_DETECTED] في نهاية ردك.
+8. ${negotiationSection}
 
 معلومات العمل والكتالوج:
 ${lines.join("\n")}
@@ -358,11 +403,38 @@ async function resolveTenantByPhoneNumberId(phoneNumberId) {
   return null;
 }
 
-app.get("/health", (_req, res) => {
+app.get("/", (_req, res) => {
+  res.json({
+    status: "ok",
+    service: "FAIZ AI Cloud Run Backend",
+    message: "خادم FAIZ AI السحابي يعمل بنجاح — انسخ هذا الرابط وضعه داخل التطبيق في تبويب ربط واتساب.",
+    health: "/health",
+    endpoints: {
+      health: "GET /health",
+      pair: "POST /api/linked-device/pair",
+      status: "GET /api/linked-device/status",
+      disconnect: "POST /api/linked-device/disconnect",
+      send: "POST /api/linked-device/send",
+      webhook: "GET/POST /webhook",
+    },
+  });
+});
+
+app.get("/health", async (_req, res) => {
+  let firestoreOk = false;
+  try {
+    await db.collection("linkedSessionsIndex").limit(1).get();
+    firestoreOk = true;
+  } catch (_e) {
+    firestoreOk = false;
+  }
   res.json({
     status: "ok",
     service: "FAIZ AI Backend",
     linkedDevicesSupported: true,
+    firestoreConnected: firestoreOk,
+    firebaseProjectId: FIREBASE_PROJECT_ID,
+    activeLinkedSessions: linkedDevices.sessions.size,
     aiConfigured: true,
     aiMode: process.env.GEMINI_API_KEY ? "gemini-api-key" : "vertex-ai-adc",
     timestamp: new Date().toISOString(),
@@ -648,7 +720,7 @@ app.post("/webhook", async (req, res) => {
         try {
           aiRes = await ai.models.generateContent({
             model: "gemini-2.5-flash",
-            config: { systemInstruction, temperature: 0.4 },
+            config: { systemInstruction, temperature: 0.55, maxOutputTokens: 2200 },
             contents: [...history, { role: "user", parts: [{ text: textBody }] }],
           });
           break;
@@ -716,13 +788,18 @@ app.post("/webhook", async (req, res) => {
         createdAt: FieldValue.serverTimestamp(),
       });
 
+      const keepHumanFlag = needsHuman || complaintLogged || Boolean(customerData?.needsHuman);
       await customerRef.update({
         lastMessage: cleanReply,
         lastSenderType: "AI",
         messageCount: FieldValue.increment(1),
         autoReplyCount: FieldValue.increment(1),
-        needsHuman,
-        status: needsHuman ? "HANDOFF" : customerData?.status || "ACTIVE",
+        needsHuman: keepHumanFlag,
+        status: isManuallyPaused
+          ? "PAUSED"
+          : needsHuman || complaintLogged
+            ? "HANDOFF"
+            : customerData?.status || "ACTIVE",
         lastContactAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });

@@ -140,4 +140,46 @@ class CommerceUtilsTest {
         assertEquals(1, restored.suppliers.size)
         assertEquals(1, restored.knowledgeItems.size)
     }
+
+    @Test
+    fun assistantSettings_defaultsToDetailedAndDialectalHandoffKeywords() {
+        val settings = com.example.data.model.AssistantSettings()
+        assertEquals(com.example.data.model.ReplyLength.DETAILED.name, settings.replyLength)
+        assertTrue(settings.handoffKeywords.contains("كشيني"))
+        assertTrue(settings.handoffKeywords.contains("طلبني"))
+    }
+
+    @Test
+    fun buildSystemInstruction_enforcesPatientAntiCutoffAndNeverLeaksBuyPrice() {
+        val engine = com.example.data.ai.FaizAiEngine()
+        val prompt = engine.buildSystemInstruction(
+            businessProfile = com.example.data.model.BusinessProfile(
+                ownerName = "أحمد",
+                businessName = "متجر النخبة"
+            ),
+            knowledgeItems = emptyList(),
+            settings = com.example.data.model.AssistantSettings(),
+            customerName = "محمد",
+            services = listOf(
+                ServiceItem(
+                    name = "تصميم هوية",
+                    category = "التصميم",
+                    buyPrice = 123.45,
+                    sellPrice = 250.0,
+                    minAllowedPrice = 210.0,
+                    profit = 126.55,
+                    supplierName = "مورد سري جداً"
+                )
+            )
+        )
+
+        assertTrue(prompt.contains("أحمد"))
+        assertTrue(prompt.contains("ممنوع منعاً باتاً إغلاق المحادثة"))
+        assertTrue(prompt.contains("نشر وتوضيح أبرز المنتجات"))
+        assertTrue(prompt.contains("تصميم هوية"))
+        assertTrue(prompt.contains("250.0"))
+        assertFalse(prompt.contains("123.45"))
+        assertFalse(prompt.contains("126.55"))
+        assertFalse(prompt.contains("مورد سري جداً"))
+    }
 }

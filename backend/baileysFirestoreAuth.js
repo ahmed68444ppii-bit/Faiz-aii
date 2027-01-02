@@ -74,7 +74,7 @@ async function useFirestoreAuthState(db, userId, baileys) {
           return data;
         },
         set: async (data) => {
-          const batch = db.batch();
+          let batch = db.batch();
           let ops = 0;
           for (const category of Object.keys(data)) {
             const categoryMap = data[category] || {};
@@ -92,6 +92,7 @@ async function useFirestoreAuthState(db, userId, baileys) {
               ops++;
               if (ops >= 400) {
                 await batch.commit();
+                batch = db.batch();
                 ops = 0;
               }
             }

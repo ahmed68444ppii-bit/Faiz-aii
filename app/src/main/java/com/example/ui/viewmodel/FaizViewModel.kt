@@ -782,7 +782,7 @@ class FaizViewModel(
                     deliveryStatus = deliveryStatus,
                     whatsappMessageId = wamid,
                     errorMessage = sendErr,
-                    needsHuman = aiOutput.shouldHandoffToHuman || complaintLogged
+                    needsHuman = if (aiOutput.shouldHandoffToHuman || complaintLogged) true else null
                 )
 
                 repository.logActivity(

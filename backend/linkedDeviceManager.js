@@ -163,8 +163,8 @@ class LinkedDeviceManager {
       err.statusCode = 400;
       throw err;
     }
-    if (!process.env.GEMINI_API_KEY) {
-      const err = new Error("مفتاح GEMINI_API_KEY غير مضبوط على الخادم السحابي بعد.");
+    if (!this.ai) {
+      const err = new Error("محرك الذكاء الاصطناعي Gemini غير مهيأ على الخادم السحابي بعد.");
       err.statusCode = 503;
       throw err;
     }
@@ -569,7 +569,7 @@ class LinkedDeviceManager {
         try {
           aiRes = await this.ai.models.generateContent({
             model: "gemini-2.5-flash",
-            config: { systemInstruction, temperature: 0.45 },
+            config: { systemInstruction, temperature: 0.55, maxOutputTokens: 2200 },
             contents: [...history, { role: "user", parts: [{ text: textBody }] }],
           });
           break;
